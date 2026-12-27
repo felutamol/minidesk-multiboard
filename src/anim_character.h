@@ -1,6 +1,8 @@
 #pragma once
-// Mode 1 Board 2: mesin animasi netral terhadap skin. Hanya digambar ulang bila keadaan berubah.
+// Mode 1 Board 2: mesin animasi halus (Idle/Blink, Fokus, Spider-Sense, Annoyed, Sleep)
 #include <Arduino.h>
+#include <math.h>
+#include "config.h"
 #include "gfx.h"
 #if __has_include("character_skin.h")
 #include "character_skin.h"
@@ -10,69 +12,174 @@
 
 namespace mode1 {
 
-static int target = 0;  // 0 normal, 1 fokus, 2 kaget, 3 senang, 4 tidur
+static int target = 0;  // 0 Idle, 1 Fokus, 2 Spider-Sense, 3 Annoyed, 4 Sleep
+static int state  = 0;
 static uint32_t popStart = 0, lastT = 0, lastActivity = 0, wakeAt = 0;
 static bool autoSlept = false;
-static uint32_t burstAt = 0, senseAt = 0, blinkAt = 3000;
-static bool burstOn = false, senseOn = false;
-static uint32_t lastKey = 0xFFFFFFFFu;
-static constexpr int FACE_CY = 78;
-static constexpr uint32_t BURST_MS = 700, SENSE_MS = 900, BLINK_MS = 160, POP_MS = 250;
 
-struct Frame { skin::Expr e; float burst, sense; int zzz; uint32_t key; };
+static uint32_t blinkStart = 0, blink2 = 0, nextBlink = 2200;
+static bool blinkActive = false, blink2Active = false;
+static float curOpen = 1.0f, curSquint = 0.0f, curAnnoyed = 0.0f;
+static float breathPhase = 0.0f;
+
+// Gaze halus 8 arah
+static float gx = 0.0f, gy = 0.0f, gfx0 = 0.0f, gfy0 = 0.0f, gtx = 0.0f, gty = 0.0f;
+static uint32_t gazeStart = 0, gazeNext = 1400;
+
+static constexpr uint32_t POP_MS       = 380;
+static constexpr uint32_t BLINK_MS     = 210;
+static constexpr uint32_t BLINK_GAP_MS = 135;
+static constexpr uint32_t WAKE_MS      = 1350;
+static constexpr float    BREATH_MS    = 2800.0f;
+static constexpr float    SLEEP_BR_MS  = 4500.0f;
+
+static inline float dampf(float cur, float tgt, float speed, float dt) {
+  return cur + (tgt - cur) * (1.0f - expf(-speed * dt));
+}
+
+static inline float blinkCurve(float t) {
+  if (t <= 0.0f || t >= 1.0f) return 1.0f;
+  if (t < 0.44f) return cosf((t / 0.44f) * 1.5707963f);
+  return outBack((t - 0.44f) / 0.56f);
+}
 
 inline void goTo(int n, uint32_t now) {
+  if (n < 0 || n > 4) return;
   if (n == target) return;
-  target = n;
-  popStart = now;
-  senseOn = (n == 2);
-  if (senseOn) senseAt = now;
+  autoSlept = false;
+  wakeAt    = 0;
+  nextBlink = now + 1600 + random(1200);
+  target    = n;
+  popStart  = now;
 }
 
 inline void click(uint32_t now) {
-  goTo((target + 1) % 5, now);
-  burstOn = true;
-  burstAt = now;
-}
-
-static Frame compute(uint32_t now) {
-  Frame f;
-  f.e.eyeOpen = target == 2 ? 1.18f : (target == 4 ? 0.0f : 1.0f);
-  f.e.squint  = target == 1 ? 1.0f : 0.0f;
-  f.e.happy   = target == 3 ? 1.0f : 0.0f;
-
-  if (target <= 1) {  // kedip
-    if ((int32_t)(now - blinkAt) > (int32_t)BLINK_MS) blinkAt = now + 2500 + random(3000);
-    const int32_t t = (int32_t)(now - blinkAt);
-    if (t >= 0 && t <= (int32_t)BLINK_MS) f.e.eyeOpen *= fabsf(1.0f - 2.0f * t / BLINK_MS);
+  if (target == 4 && autoSlept) {
+    goTo(2, now);
+    wakeAt = now + WAKE_MS;
+  } else {
+    goTo((target + 1) % 5, now);
   }
-  const uint32_t period = target == 4 ? 5000 : 3200;  // napas
-  float off = roundf(sinf((now % period) * 6.2831853f / period) * 1.5f);
-  if (now - popStart < POP_MS) off -= roundf(4 * sinf(3.14159f * (now - popStart) / POP_MS));
-  f.e.headOffY = off;
-
-  if (burstOn && now - burstAt >= BURST_MS) burstOn = false;
-  if (senseOn && now - senseAt >= SENSE_MS) senseOn = false;
-  f.burst = burstOn ? (now - burstAt) / (float)BURST_MS : 1.0f;
-  f.sense = senseOn ? (now - senseAt) / (float)SENSE_MS : 1.0f;
-  f.zzz = target == 4 ? (int)((now / 600) % 3) + 1 : 0;
-
-  f.key = (uint32_t)target | ((uint32_t)(f.e.eyeOpen * 16) << 3) | ((uint32_t)(int)(off + 8) << 8) |
-          ((uint32_t)f.zzz << 13) | ((uint32_t)(f.burst * 20) << 16) | ((uint32_t)(f.sense * 24) << 21);
-  return f;
 }
 
-inline bool isStatic(uint32_t now) { return compute(now).key == lastKey; }
+inline bool isStatic(uint32_t) {
+  // Animasi napas/gaze/Spider-Sense/Annoyed/Zzz terus berjalan;
+  // saat tidur main.cpp otomatis menurunkan laju ke SLEEP_FRAME_MS (10 FPS).
+  return false;
+}
 
 inline void frame(uint32_t now) {
-  const Frame f = compute(now);
-  lastKey = f.key;
+  const float dt = (lastT == 0) ? 0.04f : clamp01((float)(now - lastT) / 1000.0f);
+  const float safeDt = (dt > 0.08f) ? 0.08f : dt;
+  lastT = now;
+
+  if (wakeAt && (int32_t)(now - wakeAt) >= 0) {
+    wakeAt = 0;
+    if (target == 2) goTo(0, now);
+  }
+#if AUTO_SLEEP
+  if (target != 4 && !wakeAt && now - lastActivity > SLEEP_IDLE_MS) {
+    goTo(4, now);
+    autoSlept = true;
+  }
+#endif
+
+  const bool asleep = (target == 4);
+#if AUTO_BLINK
+  if (!asleep && (int32_t)(now - nextBlink) >= 0) {
+    blinkStart   = now;
+    blinkActive  = true;
+    const bool dbl = (random(100) < 22);
+    blink2Active = dbl;
+    blink2       = dbl ? (now + BLINK_MS + BLINK_GAP_MS) : 0;
+    nextBlink    = now + 2100 + random(2300) + (dbl ? BLINK_MS * 2 : 0);
+  }
+#endif
+
+  const float tgtOpen = (target == 1) ? 0.68f :
+                        (target == 2) ? 1.24f :
+                        (target == 3) ? 0.90f :
+                        (target == 4) ? 0.00f : 1.00f;
+  const float tgtSq   = (target == 1) ? 1.00f :
+                        (target == 3) ? 0.15f : 0.00f;
+  const float tgtAnn  = (target == 3) ? 1.00f : 0.00f;
+
+  curOpen    = dampf(curOpen,    tgtOpen, 12.0f, safeDt);
+  curSquint  = dampf(curSquint,  tgtSq,   12.0f, safeDt);
+  curAnnoyed = dampf(curAnnoyed, tgtAnn,  12.0f, safeDt);
+
+  const float p = clamp01((float)(now - popStart) / (float)POP_MS);
+  const float popSpring = 1.0f - outBack(p);
+  if (p >= 0.35f) state = target;
+
+  float blinkF = 1.0f;
+  if (!asleep) {
+    if (blinkActive) {
+      const float u = (float)(now - blinkStart) / (float)BLINK_MS;
+      if (u >= 1.0f) blinkActive = false;
+      else blinkF = fminf(blinkF, blinkCurve(u));
+    }
+    if (blink2Active && (int32_t)(now - blink2) >= 0) {
+      const float u = (float)(now - blink2) / (float)BLINK_MS;
+      if (u >= 1.0f) blink2Active = false;
+      else blinkF = fminf(blinkF, blinkCurve(u));
+    }
+  }
+
+  if (!asleep) {
+    if ((int32_t)(now - gazeNext) >= 0) {
+      gfx0 = gx; gfy0 = gy; gazeStart = now;
+      const bool centered = (gtx == 0.0f && gty == 0.0f);
+      if (!centered && random(100) < 40) {
+        gtx = 0.0f; gty = 0.0f;
+      } else {
+        const float a = (float)random(8) * 0.78539816f;
+        gtx = cosf(a); gty = sinf(a);
+      }
+      gazeNext = now + 1100 + random(1500);
+    }
+    const float gt = easeS(clamp01((float)(now - gazeStart) / 280.0f));
+    gx = lerpf(gfx0, gtx, gt);
+    gy = lerpf(gfy0, gty, gt);
+  }
+
+  breathPhase += (safeDt * 1000.0f) / (asleep ? SLEEP_BR_MS : BREATH_MS) * 6.2831853f;
+  if (breathPhase > 628.31853f) breathPhase -= 628.31853f;
+  const float breathY = roundf(sinf(breathPhase) * (asleep ? 1.8f : 2.1f));
+
+  skin::Expr e;
+  e.eyeOpen  = curOpen * blinkF;
+  e.squint   = curSquint;
+  e.happy    = (target == 3) ? 1.0f : 0.0f;
+  e.headOffY = breathY;
+
+#if defined(SKIN_SPIDER_MASK)
+  e.annoyed = curAnnoyed;
+  const float tilt = asleep ? -0.055f :
+                     (state == 3) ? (-0.05f + sinf((float)now / 650.0f) * 0.015f) :
+                     (sinf(breathPhase * 0.5f) * 0.032f + gx * 0.025f);
+  const float jitterX = (state == 2) ? (sinf((float)now * 0.055f) * 0.9f) : 0.0f;
+  const float zoom    = (state == 1) ? 1.045f : (state == 2 ? 1.03f : 1.0f);
+  const int   baseY   = 80 + (asleep ? 3 : (state == 3 ? 2 : 0));
+
+  canvas.fillScreen(skin::SP_BG);
+  skin::drawCharacter(canvas, CX + (int)lroundf(jitterX), baseY, e, false, zoom,
+                      tilt, asleep ? 0.0f : gx, asleep ? 0.0f : gy,
+                      1.0f + 0.038f * popSpring, 1.0f - 0.038f * popSpring);
+  if (state == 2)      skin::drawSpiderSense(canvas, CX, 80, now, 1.0f, 48.0f);
+  else if (state == 3) skin::drawAnnoyedFx(canvas, now);
+  else if (state == 4) skin::drawZzz(canvas, now);
+#else
   canvas.fillScreen(C::BG);
-  skin::drawCharacter(canvas, CX, FACE_CY, f.e, true, 1.0f);
-  if (f.sense < 1) skin::drawSense(canvas, CX, FACE_CY, f.sense, C::BG);
-  if (f.burst < 1) skin::drawBurst(canvas, CX, FACE_CY, f.burst, C::WHITE, C::BG);
-  for (int i = 0; i < f.zzz; i++)
-    stext("Z", 98 + i * 9, 30 - i * 9, &fonts::DejaVu9, C::ZZZ);
+  skin::drawCharacter(canvas, CX, 78, e, true, 1.0f);
+  if (state == 2 && now - popStart < 900)
+    skin::drawSense(canvas, CX, 78, (float)(now - popStart) / 900.0f, C::BG);
+  if (state == 4) {
+    const int zzz = (int)((now / 600) % 3) + 1;
+    for (int i = 0; i < zzz; i++)
+      stext("Z", 98 + i * 9, 30 - i * 9, &fonts::DejaVu9, C::ZZZ);
+  }
+#endif
 }
 
 }  // namespace mode1

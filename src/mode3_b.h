@@ -1,6 +1,8 @@
 #pragma once
-// Mode 3 Board 2: Quotes, To-Do berhalaman, QR. Data = kartu {t, b, f} yang sama dengan Board 1.
+// Mode 3 Board 2: Quotes (web-bomb + Spidey terbalik), To-Do berhalaman, QR.
+// Format data kartu {t, b, f} tetap 100% sama dengan ble.h & tools/ble_dashboard.html.
 #include <Arduino.h>
+#include <math.h>
 #include <string>
 #include <vector>
 #include "gfx.h"
@@ -11,19 +13,50 @@ namespace mode3 {
 
 struct Card { std::string title, body, from; };
 static const Card DEFAULT_CARDS[3] = {
-  {"Daily Quote", "Pelan-pelan juga maju.\nSatu langkah dulu.\nIstirahat itu bagian dari kerja.", ""},
-  {"To-Do", "0|Tulis tugasmu di dashboard\n1|Contoh tugas selesai", ""},
-  {"Scan aku", "https://github.com/felutamol", ""},
+  {"Daily Quote", "With great power comes great responsibility.|Uncle Ben\nPelan-pelan juga maju.\nIstirahat itu bagian dari kerja.", "Uncle Ben"},
+  {"To-Do", "1|Cek wiring GPIO3 MOSFET\n1|Flash firmware mini_full_bb\n0|Test deep sleep adaptif\n0|Rapiin dashboard HTML\n0|Test bunga 3D 2 board\n0|Cetak casing V4.1\n0|Beli pull-up 100k\n0|Latihan Kanji N3", ""},
+  {"github/felutamol", "https://github.com/felutamol", ""},
 };
 static Card cards[3] = {DEFAULT_CARDS[0], DEFAULT_CARDS[1], DEFAULT_CARDS[2]};
 static int slot = 0, quoteIdx = 0, page = 0, pages = 1;
-static uint32_t popAt = 0, openAt = 0, lastKey = 0xFFFFFFFFu;
-static bool popOn = false, qrLabel = true;
+static uint32_t openAt = 0, actAt = 0, lastKey = 0xFFFFFFFFu;
+static bool actOn = false, qrLabel = true;
 enum Phase { CLOSED, OPENING, OPEN };
 static Phase phase = CLOSED;
-static constexpr uint32_t OPEN_MS = 1400;
-static constexpr uint32_t POP_MS = 2500, BURST_MS = 700;
-static constexpr int PER_PAGE = 5;
+
+static constexpr uint32_t QUOTE_OPEN_MS = 2350;
+static constexpr uint32_t QUOTE_ACT_MS  = 3800;
+static constexpr int      PER_PAGE      = 5;
+
+#if defined(SKIN_SPIDER_MASK)
+static constexpr uint16_t K_BG      = skin::SP_BG;
+static constexpr uint16_t K_Q_OUTER = skin::SP_Q_OUTER;
+static constexpr uint16_t K_Q_CARD  = skin::SP_Q_CARD;
+static constexpr uint16_t K_Q_BD    = skin::SP_Q_BORDER;
+static constexpr uint16_t K_Q_FROM  = skin::SP_Q_FROM;
+static constexpr uint16_t K_Q_MARK  = skin::SP_RED_HI;
+static constexpr uint16_t K_CARD    = skin::SP_CARD;
+static constexpr uint16_t K_CARD_BD = skin::SP_CARD_BD;
+static constexpr uint16_t K_MINT    = skin::SP_MINT;
+static constexpr uint16_t K_CREAM   = skin::SP_CREAM;
+static constexpr uint16_t K_MUTED   = skin::SP_MUTED;
+static constexpr uint16_t K_WHITE   = skin::SP_WHITE;
+static constexpr uint16_t K_BLACK   = skin::SP_BLACK;
+#else
+static constexpr uint16_t K_BG      = C::BG;
+static constexpr uint16_t K_Q_OUTER = C::Q_BG;
+static constexpr uint16_t K_Q_CARD  = C::Q_BG;
+static constexpr uint16_t K_Q_BD    = C::Q_FRAME;
+static constexpr uint16_t K_Q_FROM  = C::SAGE;
+static constexpr uint16_t K_Q_MARK  = C::SAGE;
+static constexpr uint16_t K_CARD    = C::BG;
+static constexpr uint16_t K_CARD_BD = C::Q_FRAME;
+static constexpr uint16_t K_MINT    = C::SAGE;
+static constexpr uint16_t K_CREAM   = C::CREAM;
+static constexpr uint16_t K_MUTED   = C::ZZZ;
+static constexpr uint16_t K_WHITE   = C::WHITE;
+static constexpr uint16_t K_BLACK   = C::BG;
+#endif
 
 static std::vector<std::string> splitLines(const std::string& s) {
   std::vector<std::string> out;
@@ -43,15 +76,18 @@ static void text(const std::string& s, int x, int y, const lgfx::IFont* f, uint1
   txt::run(gBuf, s, x, y, f, col, true);  // y = baseline
 }
 
-inline void closeAll() { page = 0; popOn = false; phase = CLOSED; qrLabel = true; lastKey = 0xFFFFFFFFu; }
+inline void closeAll() {
+  page = 0; actOn = false; phase = CLOSED; qrLabel = true; lastKey = 0xFFFFFFFFu;
+}
 inline void nextCard() { slot = (slot + 1) % 3; closeAll(); }
-inline void releasePeek() { popOn = false; }
+inline void releasePeek() { actOn = false; lastKey = 0xFFFFFFFFu; }
 
 inline void setCard(int i, const std::string& title, const std::string& body, const std::string& from) {
   if (i < 0 || i >= 3) return;
   cards[i] = {title, body, from};
-  if (i == 0) { quoteIdx = 0; phase = CLOSED; popOn = false; }
+  if (i == 0) { quoteIdx = 0; phase = CLOSED; actOn = false; }
   page = 0;
+  lastKey = 0xFFFFFFFFu;
 }
 
 inline void resetCards() {
@@ -65,103 +101,180 @@ inline void click(uint32_t now) {
     if (phase == CLOSED) {
       phase = OPENING;
       openAt = now;
+      actOn = false;
     } else if (phase == OPEN) {
       const int n = (int)splitLines(cards[0].body).size();
-      if (n > 0) quoteIdx = (quoteIdx + 1) % n;
-      popOn = true;
-      popAt = now;
+      if (n > 1) quoteIdx = (quoteIdx + 1) % n;
+      actOn = true;
+      actAt = now;
     }
   } else if (slot == 1) {
     page = (page + 1) % (pages > 0 ? pages : 1);
   } else {
     qrLabel = !qrLabel;
   }
+  lastKey = 0xFFFFFFFFu;
 }
 
-// Nilai berubah = perlu digambar ulang; diam = 0 / 1
-static uint32_t key(uint32_t now) {
-  if (phase == OPENING && now - openAt >= OPEN_MS) phase = OPEN;
-  if (popOn && now - popAt >= POP_MS) popOn = false;
-  if (slot != 0) return 0;
-  if (phase == CLOSED) return 1;
-  if (phase == OPENING) return 100 + (now - openAt) / 40;
-  if (!popOn) return 0;
-  const uint32_t t = now - popAt;
-  return 2 + (t < BURST_MS ? t / 40 : 90);
+inline bool isStatic(uint32_t now) {
+  if (slot == 0) {
+    if (phase == OPENING && now - openAt >= QUOTE_OPEN_MS) phase = OPEN;
+    if (actOn && now - actAt >= QUOTE_ACT_MS) actOn = false;
+    if (phase == CLOSED || phase == OPENING || actOn) return false;
+    return lastKey == 100u;
+  }
+  return lastKey == (uint32_t)(slot + 1);
 }
 
-inline bool isStatic(uint32_t now) { return key(now) == lastKey; }
-
-static void miniFace(int y, float scale, float happy) {
+static void drawQuoteClosed(uint32_t now) {
+  gBuf->fillScreen(K_Q_OUTER);
+#if defined(SKIN_SPIDER_MASK)
+  const float sway = sinf((float)now / 1050.0f) * 6.5f;
+  const float hx = (float)CX + sway;
+  const float hy = 78.0f + fabsf(sway) * 0.12f;
+  skin::lineA(canvas, (float)CX, 0.0f, hx, hy - 22.0f, K_CREAM, 0.78f);
   skin::Expr e;
-  e.happy = happy;
-  skin::drawCharacter(canvas, CX, y, e, false, scale);
+  e.eyeOpen = 1.0f; e.squint = 0.25f; e.annoyed = 0.0f;
+  skin::drawCharacter(canvas, (int)lroundf(hx), (int)lroundf(hy), e, false, 0.56f, sway * 0.02f);
+#else
+  (void)now;
+  skin::Expr e;
+  skin::drawCharacter(canvas, CX, 74, e, false, 0.6f);
+#endif
+  text(txt::fit(gBuf, cards[0].title, 120, &txt::mont12), CX, 134, &txt::mont12, K_CREAM, true);
+  stext("klik untuk buka", CX, 148, &fonts::Font0, K_MUTED);
 }
 
-static void drawClosed(int faceY) {
-  gBuf->fillScreen(C::Q_BG);
-  miniFace(faceY, 0.6f, 0);
-  text(txt::fit(gBuf, cards[0].title, 120, &txt::mont12), CX, 134, &txt::mont12, C::CREAM, true);
-  stext("klik untuk buka", CX, 148, &fonts::Font0, C::ZZZ);
-}
-
-static void drawOpenCard(uint32_t now) {
-  gBuf->fillScreen(C::Q_BG);
-  box(4, 4, 120, 152, 9, 1.5f, C::Q_FRAME, C::Q_BG);
-  for (int i = 0; i < 2; i++) {  // tanda kutip besar
-    const int x = 17 + i * 13;
-    gBuf->fillCircle(x, 24, 4, C::SAGE);
-    gBuf->fillTriangle(x - 4, 23, x + 1, 13, x + 1, 21, C::SAGE);
+static void drawQuoteCardBase() {
+  gBuf->fillScreen(K_Q_OUTER);
+  box(4, 4, 120, 152, 9, 1.5f, K_Q_BD, K_Q_CARD);
+  // Tanda kutip pembuka geometris (aman untuk semua font VLW)
+  for (int i = 0; i < 2; i++) {
+    const int x = 17 + i * 11;
+    gBuf->fillCircle(x, 24, 4, K_Q_MARK);
+    gBuf->fillTriangle(x - 4, 23, x + 1, 13, x + 1, 21, K_Q_MARK);
   }
   const auto q = splitLines(cards[0].body);
   std::string body, from = cards[0].from;
   if (!q.empty()) {
     body = q[quoteIdx % q.size()];
-    const size_t bar = body.rfind('|');  // "kutipan | sumber"
+    const size_t bar = body.rfind('|');
     if (bar != std::string::npos) {
       from = body.substr(bar + 1);
       body.erase(bar);
     }
   }
-  const auto l = txt::wrap(gBuf, body, 104, &txt::mont12);
-  const int n = (int)(l.size() < 5 ? l.size() : 5);
+  const auto l = txt::wrap(gBuf, body, 98, &txt::mont12);
+  const int n = (int)(l.size() < 4 ? l.size() : 4);
   const int y0 = 66 - (n - 3) * 7;
-  for (int i = 0; i < n; i++) text(l[i], CX, y0 + i * 15, &txt::mont12, C::CREAM, true);
-  if (popOn) {
-    miniFace(128, 0.5f, 1);
-    const uint32_t t = now - popAt;
-    if (t < BURST_MS) skin::drawBurst(canvas, CX, 128, t / (float)BURST_MS, C::WHITE, C::Q_BG);
-  } else if (!from.empty()) {
-    text(txt::fit(gBuf, "- " + from, 108, &txt::mont11), CX, 140, &txt::mont11, C::SAGE, true);
+  for (int i = 0; i < n; i++) {
+    text(l[i], CX, y0 + i * 15, &txt::mont12,
+         #if defined(SKIN_SPIDER_MASK)
+         skin::SP_EYE_WHITE
+         #else
+         K_CREAM
+         #endif
+         , true);
   }
+  if (!from.empty())
+    text(txt::fit(gBuf, "- " + from, 108, &txt::mont11), CX, 136, &txt::mont11, K_Q_FROM, true);
 }
 
-// Asap: menutup layar, lalu menyusut membuka kartu
-static void smoke(float size) {
-  static const int8_t P[15][3] = {
-    {0,0,52},{-38,-22,42},{38,-22,42},{-36,28,42},{36,28,42},{-48,-62,48},{48,-62,48},{0,-68,44},
-    {-48,62,48},{48,62,48},{0,68,44},{-56,2,38},{56,2,38},{0,-24,42},{0,24,42}};
-  static const uint16_t COL[3] = {0x8CF6, 0xC69C, 0xEF9F};
-  for (int k = 0; k < 3; k++)
-    for (int i = 0; i < 15; i++) {
-      const int r = (int)((P[i][2] - k * 9) * size);
-      if (r > 0) gBuf->fillCircle(CX + P[i][0] * size - k * 3, 80 + P[i][1] * size - k * 4, r, COL[k]);
+static void drawQuoteOpening(uint32_t ms) {
+  if (ms >= 1340) drawQuoteCardBase();
+  else gBuf->fillScreen(K_Q_OUTER);
+
+#if defined(SKIN_SPIDER_MASK)
+  if (ms < 420) {
+    float hy;
+    if (ms < 110) hy = lerpf(78.0f, 87.0f, easeS((float)ms / 110.0f));
+    else          hy = lerpf(87.0f, -42.0f, easeIn((float)(ms - 110) / 310.0f));
+    if (hy > -24.0f) skin::lineA(canvas, (float)CX, 0.0f, (float)CX, hy - 22.0f, K_CREAM, 0.8f);
+    skin::Expr e;
+    e.eyeOpen = (ms < 110) ? 0.82f : 1.15f;
+    e.squint  = 0.25f;
+    skin::drawCharacter(canvas, CX, (int)lroundf(hy), e, false, 0.56f);
+    if (ms < 260) {
+      GA = clamp01(1.0f - (float)ms / 260.0f);
+      text(txt::fit(gBuf, cards[0].title, 120, &txt::mont12), CX, 134, &txt::mont12, K_CREAM, true);
+      GA = 1.0f;
     }
+  } else if (ms < 1040) {
+    const float dropT = clamp01((float)(ms - 420) / 480.0f);
+    const float by = lerpf(-24.0f, 80.0f, outBack(dropT));
+    const float jitter = (ms > 880) ? sinf((float)ms * 0.14f) * 2.2f : 0.0f;
+    const float bx = (float)CX + jitter;
+    skin::lineA(canvas, (float)CX, 0.0f, bx, by - 10.0f, K_WHITE, 0.9f);
+    const bool flash = (ms > 820) && (((ms / 55u) & 1u) == 0);
+    const float r = 10.0f + ((ms > 880) ? sinf((float)ms * 0.08f) * 1.1f : 0.0f);
+    skin::drawWebPackage(canvas, bx, by, r, flash);
+  } else if (ms < 1580) {
+    const float u = (float)(ms - 1040) / 540.0f;
+    skin::drawSmokeBurst(canvas, CX, 80, outCubic(clamp01(u / 0.72f)), 0.0f, 1.0f);
+    skin::drawFullScreenWeb(canvas, (float)CX, 80.0f,
+                            outCubic(clamp01((u - 0.05f) / 0.75f)), clamp01(u * 3.0f));
+    if (ms < 1160) {
+      const float fl = 1.0f - (float)(ms - 1040) / 120.0f;
+      rectA(0, 0, W, H, K_WHITE, fl * 0.55f);
+    }
+  } else {
+    const float fadeT = clamp01((float)(ms - 1580) / (float)(QUOTE_OPEN_MS - 1580));
+    const float alpha = 1.0f - easeS(fadeT);
+    skin::drawSmokeBurst(canvas, CX, 80, 1.0f, fadeT, alpha);
+    skin::drawFullScreenWeb(canvas, (float)CX, 80.0f, 1.0f + fadeT * 0.08f, alpha * 0.92f);
+  }
+#else
+  (void)ms;
+#endif
+}
+
+static void drawQuoteAction(uint32_t elapsed) {
+#if defined(SKIN_SPIDER_MASK)
+  if (elapsed > 360) {
+    const float wIn  = outCubic(clamp01((float)(elapsed - 360) / 480.0f));
+    const float wOut = (elapsed < 2850) ? 1.0f : clamp01(1.0f - easeS((float)(elapsed - 2850) / 700.0f));
+    skin::drawCornerWebOverlay(canvas,   3.0f,   3.0f,  0.0f,       1.5707963f, wIn * 0.88f, wOut * 0.82f);
+    skin::drawCornerWebOverlay(canvas, 125.0f,   3.0f,  1.5707963f, 1.5707963f, wIn * 0.94f, wOut * 0.86f);
+    skin::drawCornerWebOverlay(canvas,   3.0f, 157.0f, -1.5707963f, 1.5707963f, wIn * 0.62f, wOut * 0.65f);
+    skin::drawCornerWebOverlay(canvas, 125.0f, 157.0f,  3.1415926f, 1.5707963f, wIn * 0.66f, wOut * 0.68f);
+  }
+  float py;
+  if (elapsed < 620)       py = lerpf(-34.0f, 34.0f, outBack((float)elapsed / 620.0f));
+  else if (elapsed < 3100) py = 34.0f + sinf((float)elapsed / 290.0f) * 1.6f;
+  else                     py = lerpf(34.0f, -36.0f, easeIn((float)(elapsed - 3100) / 700.0f));
+
+  const float sway  = sinf((float)elapsed / 420.0f) * 3.8f;
+  const float blink = (elapsed > 1480 && elapsed < 1660) ? 0.08f : 1.0f;
+  skin::lineA(canvas, (float)CX, 0.0f, (float)CX + sway, py - 15.0f, K_WHITE, 0.88f);
+  skin::Expr e;
+  e.eyeOpen = blink; e.squint = 0.25f;
+  skin::drawCharacter(canvas, (int)lroundf((float)CX + sway), (int)lroundf(py), e, false, 0.48f,
+                      3.14159265f + sway * 0.015f);
+#else
+  (void)elapsed;
+#endif
 }
 
 static void drawQuote(uint32_t now) {
-  if (phase == CLOSED) { drawClosed(74); return; }
-  if (phase == OPEN) { drawOpenCard(now); return; }
-  const uint32_t t = now - openAt;
-  if (t < 350) {                        // karakter menunduk lalu melesat ke atas
-    const float u = t / 350.0f;
-    drawClosed(74 + (int)(40 * u - 190 * u * u));
-  } else if (t < 750) {                 // asap mengembang
-    drawClosed(-60);
-    smoke((t - 350) / 400.0f * 1.05f);
-  } else {                              // asap menyusut
-    drawOpenCard(now);
-    smoke(1.05f * (1.0f - (t - 750) / (float)(OPEN_MS - 750)));
+  if (phase == OPENING && now - openAt >= QUOTE_OPEN_MS) phase = OPEN;
+  if (actOn && now - actAt >= QUOTE_ACT_MS) actOn = false;
+
+  if (phase == CLOSED) {
+    drawQuoteClosed(now);
+    lastKey = 0;
+    return;
+  }
+  if (phase == OPENING) {
+    drawQuoteOpening(now - openAt);
+    lastKey = 0;
+    return;
+  }
+  drawQuoteCardBase();
+  if (actOn) {
+    drawQuoteAction(now - actAt);
+    lastKey = 0;
+  } else {
+    lastKey = 100u;
   }
 }
 
@@ -170,59 +283,64 @@ static void drawTodo() {
   std::vector<Item> items;
   int done = 0;
   for (const auto& line : splitLines(cards[1].body)) {
-    const bool tagged = line.size() > 1 && line[1] == '|';
-    const bool d = tagged && line[0] == '1';
+    const bool tagged = (line.size() > 1 && line[1] == '|');
+    const bool d = tagged && (line[0] == '1');
     items.push_back({tagged ? line.substr(2) : line, d});
     if (d) done++;
   }
   pages = items.empty() ? 1 : ((int)items.size() + PER_PAGE - 1) / PER_PAGE;
   if (page >= pages) page = 0;
 
-  gBuf->fillScreen(C::BG);
-  box(4, 4, 120, 152, 8, 1.5f, C::Q_FRAME, C::BG);
-  text("TO-DO", 12, 20, &txt::mont12, C::SAGE, false);
+  gBuf->fillScreen(K_BG);
+  box(4, 4, 120, 152, 8, 1.5f, K_CARD_BD, K_CARD);
+  text("TO-DO", 12, 20, &txt::mont12, K_MINT, false);
   char buf[20];
   snprintf(buf, sizeof(buf), "%d/%d - %d/%d", done, (int)items.size(), page + 1, pages);
-  stext(buf, 93, 16, &fonts::Font0, C::ZZZ);
-  gBuf->drawFastHLine(11, 28, 106, C::Q_FRAME);
-  if (items.empty()) stext("Tidak ada tugas", CX, 82, &fonts::Font0, C::ZZZ);
+  stext(buf, 115, 18, &fonts::Font0, K_MUTED, textdatum_t::middle_right);
+  gBuf->drawFastHLine(11, 28, 106, K_CARD_BD);
+  if (items.empty()) stext("Tidak ada tugas", CX, 82, &fonts::Font0, K_MUTED);
 
   for (int i = 0; i < PER_PAGE && page * PER_PAGE + i < (int)items.size(); i++) {
     const Item& it = items[page * PER_PAGE + i];
     const int y = 44 + i * 21;
     if (it.done) {
-      gBuf->fillRect(11, y - 5, 10, 10, C::SAGE);
-      gBuf->drawLine(13, y, 15, y + 2, C::BG);
-      gBuf->drawLine(15, y + 2, 19, y - 2, C::BG);
+      gBuf->fillRect(11, y - 5, 10, 10, K_MINT);
+      gBuf->drawLine(13, y,     15, y + 2, K_BLACK);
+      gBuf->drawLine(15, y + 2, 19, y - 2, K_BLACK);
     } else {
-      gBuf->drawRect(11, y - 5, 10, 10, C::ZZZ);
+      gBuf->drawRect(11, y - 5, 10, 10, K_MUTED);
     }
-    auto l = txt::wrap(gBuf, it.s, 94, &txt::mont11);  // maksimal 2 baris
+    auto l = txt::wrap(gBuf, it.s, 94, &txt::mont11);
     if (l.size() > 2) { l.resize(2); l[1] = txt::fit(gBuf, l[1] + "..", 94, &txt::mont11); }
     for (size_t k = 0; k < l.size(); k++) {
-      const int ty = l.size() == 1 ? y + 4 : y - 1 + (int)k * 10;
-      text(l[k], 25, ty, &txt::mont11, it.done ? C::Q_FRAME : C::CREAM, false);
-      if (it.done) gBuf->drawFastHLine(25, ty - 4, txt::width(gBuf, l[k], &txt::mont11), C::SAGE);
+      const int ty = (l.size() == 1) ? (y + 4) : (y - 1 + (int)k * 10);
+      text(l[k], 25, ty, &txt::mont11, it.done ? K_MUTED : K_CREAM, false);
+      if (it.done) gBuf->drawFastHLine(25, ty - 4, txt::width(gBuf, l[k], &txt::mont11), K_MINT);
     }
   }
-  if (pages > 1) stext("klik: lanjut", CX, 148, &fonts::Font0, C::ZZZ);
+  if (pages > 1) stext("klik: lanjut", CX, 148, &fonts::Font0, K_MUTED);
+  lastKey = 2u;
 }
 
 static void drawQr() {
-  gBuf->fillScreen(C::BG);
+  gBuf->fillScreen(K_BG);
   std::string s = cards[2].body.substr(0, cards[2].body.find('\n'));
   while (s.size() > 134) txt::popChar(s);  // batas versi 6
-  if (s.empty()) { stext("Isi dari dashboard", CX, 80, &fonts::Font0, C::ZZZ); return; }
+  if (s.empty()) {
+    stext("Isi dari dashboard", CX, 80, &fonts::Font0, K_MUTED);
+    lastKey = 3u;
+    return;
+  }
   const int y = qrLabel ? 8 : 20;
-  gBuf->fillRect(4, y, 120, 120, C::WHITE);
-  gBuf->qrcode(s.c_str(), 4, y, 120, 4, false);  // <=78 byte = modul 3 px
+  gBuf->fillRect(4, y, 120, 120, K_WHITE);
+  gBuf->qrcode(s.c_str(), 4, y, 120, 4, false);
   if (qrLabel)
-    text(txt::fit(gBuf, cards[2].title, 120, &txt::mont12), CX, 147, &txt::mont12, C::CREAM, true);
+    text(txt::fit(gBuf, cards[2].title, 120, &txt::mont12), CX, 147, &txt::mont12, K_CREAM, true);
+  lastKey = 3u;
 }
 
 inline void frame(uint32_t now) {
   txt::begin();
-  lastKey = key(now);
   if (slot == 0)      drawQuote(now);
   else if (slot == 1) drawTodo();
   else                drawQr();
