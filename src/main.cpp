@@ -32,6 +32,7 @@ static uint32_t lastBleToggleMs = 0;
 static uint32_t modeAt = 0xFFF00000u, bootAt = 0, lastFrame = 0;
 static uint32_t statAt = 0, frameCount = 0, drawUs = 0, pushUs = 0;
 static bool onBattery = false, idleSleeping = false;
+static int batPercent = -1;
 static uint32_t lastInputMs = 0;
 static int prevMode = 1, prevExpr = 0;
 
@@ -114,7 +115,10 @@ static int onGetBrightness() { return bl::userLevel; }
 static void checkBattery() {
   int mv = 0, pct = -1;
   onGetBattery(mv, pct);
+  const bool wasLow = bl::lowBat;
   bl::setBattery(pct);
+  batPercent = pct;
+  if (wasLow != bl::lowBat) forceRedraw = true;  // ikon muncul / hilang
   onBattery = pct >= 0;
 }
 
@@ -222,8 +226,21 @@ static bool isStaticFrame(uint32_t now) {
   return mode3::isStatic(now);
 }
 
+static void batteryIcon() {
+  const uint16_t col = bl::lowBat ? 0xF46D : 0x8EB2;
+  gBuf->fillRect(84, 2, 43, 11, C::BG);
+  gBuf->drawRect(108, 4, 14, 7, col);
+  gBuf->fillRect(122, 6, 2, 3, col);
+  gBuf->fillRect(110, 6, batPercent / 10, 3, col);
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%d%%", batPercent);
+  stext(buf, 96, 8, &fonts::Font0, col);
+}
+
 static void overlays(uint32_t now) {
   resetXform();
+  // Saat boot: tampil bila ada baterai. Sesudahnya: hanya bila baterai lemah
+  if (batPercent >= 0 && (bl::lowBat || now - bootAt < BOOT_MS)) batteryIcon();
   if (mode == 1 && now - bootAt < BOOT_MS) {
     for (int dx = -1; dx <= 1; dx++)
       for (int dy = -1; dy <= 1; dy++)

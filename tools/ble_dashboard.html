@@ -676,7 +676,9 @@
 
     <!-- Panel Mode 3 Board 2 -->
     <section id="paneB2" class="panel" role="tabpanel" aria-labelledby="tabB2" data-pane="b2">
-      <div class="panel-head"><h2>Quotes</h2><p class="hint">Satu quote per baris</p></div>
+      <div class="panel-head"><h2>Quotes</h2><p class="hint">Satu per baris: kutipan | sumber</p></div>
+      <div class="field"><input id="qTitle" type="text" maxlength="20" aria-label="Judul kartu" placeholder="Judul saat tertutup, mis. Daily Quote"></div>
+      <div class="field"><input id="qFrom" type="text" maxlength="24" aria-label="Sumber bawaan" placeholder="Sumber bawaan (opsional)"></div>
       <div class="field"><textarea id="qBody" aria-label="Daftar quotes" placeholder="Satu quote per baris"></textarea></div>
       <div class="btn-row"><button type="button" class="btn btn-primary b2-act" data-save="0">Simpan Quotes</button></div>
 
@@ -1428,7 +1430,7 @@
 
       function fillB2(slot, card) {
         if (b2Dirty.has(slot)) return;
-        if (slot === 0) $("qBody").value = card.b;
+        if (slot === 0) { $("qBody").value = card.b; $("qTitle").value = card.t; $("qFrom").value = card.f || ""; }
         if (slot === 1) {
           $("todoList").textContent = "";
           card.b.split("\n").filter(Boolean).forEach((l) => todoRow(l.startsWith("1|"), l.replace(/^[01]\|/, "")));
@@ -1474,7 +1476,7 @@
         btn.addEventListener("click", async () => {
           const slot = Number(btn.dataset.save);
           let obj;
-          if (slot === 0) obj = { t: "Quotes", b: $("qBody").value, f: "" };
+          if (slot === 0) obj = { t: $("qTitle").value || "Daily Quote", b: $("qBody").value, f: $("qFrom").value };
           else if (slot === 1) {
             const lines = [...$("todoList").children].map((r) => {
               const [c, t] = r.querySelectorAll("input");
@@ -1488,7 +1490,7 @@
           if (await saveCard(slot, obj)) b2Dirty.delete(slot);
         });
       });
-      $("qBody").addEventListener("input", () => b2Dirty.add(0));
+      ["qBody", "qTitle", "qFrom"].forEach((id) => $(id).addEventListener("input", () => b2Dirty.add(0)));
       $("qrText").addEventListener("input", () => { b2Dirty.add(2); updateQr(); });
       $("qrTitle").addEventListener("input", () => b2Dirty.add(2));
       $("todoAdd").addEventListener("click", () => {
