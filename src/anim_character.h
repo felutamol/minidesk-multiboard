@@ -62,13 +62,32 @@ inline void click(uint32_t now) {
   }
 }
 
-inline bool isStatic(uint32_t) {
-  // Animasi napas/gaze/Spider-Sense/Annoyed/Zzz terus berjalan;
-  // saat tidur main.cpp otomatis menurunkan laju ke SLEEP_FRAME_MS (10 FPS).
+static void update(uint32_t now);
+static skin::Expr curExpr;
+static uint32_t lastKey = 0xFFFFFFFFu;
+
+#if !defined(SKIN_SPIDER_MASK)
+static uint32_t viewKey(uint32_t now) {
+  const bool sense = state == 2 && now - popStart < 900;
+  return (uint32_t)state | ((uint32_t)(curExpr.eyeOpen * 16 + 0.5f) << 3) |
+         ((uint32_t)(curExpr.squint * 8 + 0.5f) << 9) | ((uint32_t)((int)curExpr.headOffY + 8) << 13) |
+         ((uint32_t)(state == 4 ? (now / 600) % 3 + 1 : 0) << 18) |
+         ((uint32_t)(sense ? (now - popStart) / 50 + 1 : 0) << 20);
+}
+#endif
+
+inline bool isStatic(uint32_t now) {
+#if defined(SKIN_SPIDER_MASK)
+  (void)now;
   return false;
+#else
+  if (now - lastT < 40) return true;  // cek maksimal 25x per detik
+  update(now);
+  return viewKey(now) == lastKey;
+#endif
 }
 
-inline void frame(uint32_t now) {
+static void update(uint32_t now) {
   const float dt = (lastT == 0) ? 0.04f : clamp01((float)(now - lastT) / 1000.0f);
   const float safeDt = (dt > 0.08f) ? 0.08f : dt;
   lastT = now;
@@ -147,7 +166,7 @@ inline void frame(uint32_t now) {
   if (breathPhase > 628.31853f) breathPhase -= 628.31853f;
   const float breathY = roundf(sinf(breathPhase) * (asleep ? 1.8f : 2.1f));
 
-  skin::Expr e;
+  skin::Expr& e = curExpr;
   e.eyeOpen  = curOpen * blinkF;
   e.squint   = curSquint;
   e.happy    = (target == 3) ? 1.0f : 0.0f;
@@ -155,6 +174,15 @@ inline void frame(uint32_t now) {
 
 #if defined(SKIN_SPIDER_MASK)
   e.annoyed = curAnnoyed;
+#endif
+}
+
+inline void frame(uint32_t now) {
+  update(now);
+  skin::Expr& e = curExpr;
+#if defined(SKIN_SPIDER_MASK)
+  const bool asleep = (target == 4);
+  const float popSpring = 1.0f - outBack(clamp01((float)(now - popStart) / (float)POP_MS));
   const float tilt = asleep ? -0.055f :
                      (state == 3) ? (-0.05f + sinf((float)now / 650.0f) * 0.015f) :
                      (sinf(breathPhase * 0.5f) * 0.032f + gx * 0.025f);
@@ -170,6 +198,7 @@ inline void frame(uint32_t now) {
   else if (state == 3) skin::drawAnnoyedFx(canvas, now);
   else if (state == 4) skin::drawZzz(canvas, now);
 #else
+  lastKey = viewKey(now);
   canvas.fillScreen(C::BG);
   skin::drawCharacter(canvas, CX, 78, e, true, 1.0f);
   if (state == 2 && now - popStart < 900)

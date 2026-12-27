@@ -20,7 +20,7 @@ static Rx rx = {0, 0, 0, 0, 0, false};
 static State    state = NONE;
 static uint8_t  ready = 0, color = 0, seq = 0, peerReady = 0;
 static uint32_t lastSeen = 0, readyAt = 0, inputAt = 0;
-static bool     seen = false, scanning = false;
+static bool     seen = false, scanning = false, scanFast = false;
 
 inline bool inFlower() { return state == FLOWER; }
 
@@ -64,13 +64,19 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
 static ScanCb scanCb;
 
 inline void setScan(bool on) {
-  if (on == scanning) return;
+  const bool fast = state == WAITING || state == FLOWER;
   NimBLEScan* s = NimBLEDevice::getScan();
+  if (on && scanning && fast != scanFast) {  // ganti duty: mulai ulang
+    s->stop();
+    scanning = false;
+  }
+  if (on == scanning) return;
   if (on) {
+    scanFast = fast;
     s->setAdvertisedDeviceCallbacks(&scanCb, true);  // true: terima duplikat
     s->setActiveScan(false);
-    s->setInterval(100);
-    s->setWindow(40);
+    s->setInterval(fast ? 100 : 150);
+    s->setWindow(fast ? 40 : 30);  // 40% saat pairing, 20% saat menunggu
     s->setMaxResults(0);  // jangan simpan hasil
     scanning = s->start(0, nullptr, false);
   } else {

@@ -368,6 +368,12 @@ void loop() {
   // FPS rendah hanya setelah transisi ke pose tidur selesai (pop + lipatan telinga)
   const uint32_t frameMs = sleeping ? SLEEP_FRAME_MS : TARGET_FRAME_MS;
 
+  static bool bootOverlay = true;
+  if (bootOverlay && now - bootAt >= BOOT_MS) {  // bersihkan overlay boot di layar statis
+    bootOverlay = false;
+    forceRedraw = true;
+  }
+
   if (!isStaticFrame(now)) {
     if (forceRedraw || now - lastFrame >= frameMs) {
       forceRedraw = false;
@@ -387,7 +393,7 @@ void loop() {
       pushUs += (micros() - t1);
       frameCount++;
     }
-    delay(1);
+    delay(4);
   } else {
     delay(8);  // mode diam (foto / kartu statis) → CPU santai
   }

@@ -13,7 +13,7 @@ namespace mode3 {
 
 struct Card { std::string title, body, from; };
 static const Card DEFAULT_CARDS[3] = {
-  {"Daily Quote", "With great power comes great responsibility.|Uncle Ben\nPelan-pelan juga maju.\nIstirahat itu bagian dari kerja.", "Uncle Ben"},
+  {"Daily Quote", "With great power comes great responsibility.|Uncle Ben\nPelan-pelan juga maju.\nIstirahat itu bagian dari kerja.", ""},
   {"To-Do", "1|Cek wiring GPIO3 MOSFET\n1|Flash firmware mini_full_bb\n0|Test deep sleep adaptif\n0|Rapiin dashboard HTML\n0|Test bunga 3D 2 board\n0|Cetak casing V4.1\n0|Beli pull-up 100k\n0|Latihan Kanji N3", ""},
   {"github/felutamol", "https://github.com/felutamol", ""},
 };
@@ -24,8 +24,13 @@ static bool actOn = false, qrLabel = true;
 enum Phase { CLOSED, OPENING, OPEN };
 static Phase phase = CLOSED;
 
+#if defined(SKIN_SPIDER_MASK)
 static constexpr uint32_t QUOTE_OPEN_MS = 2350;
 static constexpr uint32_t QUOTE_ACT_MS  = 3800;
+#else
+static constexpr uint32_t QUOTE_OPEN_MS = 900;
+static constexpr uint32_t QUOTE_ACT_MS  = 1200;
+#endif
 static constexpr int      PER_PAGE      = 5;
 
 #if defined(SKIN_SPIDER_MASK)
@@ -120,7 +125,12 @@ inline bool isStatic(uint32_t now) {
   if (slot == 0) {
     if (phase == OPENING && now - openAt >= QUOTE_OPEN_MS) phase = OPEN;
     if (actOn && now - actAt >= QUOTE_ACT_MS) actOn = false;
-    if (phase == CLOSED || phase == OPENING || actOn) return false;
+#if defined(SKIN_SPIDER_MASK)
+    if (phase == CLOSED) return false;
+#else
+    if (phase == CLOSED) return lastKey == 101u;  // kartu tertutup netral diam
+#endif
+    if (phase == OPENING || actOn) return false;
     return lastKey == 100u;
   }
   return lastKey == (uint32_t)(slot + 1);
@@ -224,7 +234,14 @@ static void drawQuoteOpening(uint32_t ms) {
     skin::drawFullScreenWeb(canvas, (float)CX, 80.0f, 1.0f + fadeT * 0.08f, alpha * 0.92f);
   }
 #else
-  (void)ms;
+  // Asap ringan: 9 lingkaran satu lapis, integer. Mengembang lalu menyusut
+  static const int8_t P[9][2] = {{-42,-52},{22,-56},{-10,-24},{40,-16},{-44,8},{12,14},{42,44},{-28,52},{8,62}};
+  const int half = QUOTE_OPEN_MS / 2;
+  const bool reveal = (int)ms >= half;
+  if (reveal) drawQuoteCardBase();
+  const int r = 44 * (reveal ? (int)QUOTE_OPEN_MS - (int)ms : (int)ms) / half;
+  if (r > 1)
+    for (int i = 0; i < 9; i++) gBuf->fillCircle(CX + P[i][0], 80 + P[i][1], r, 0xC69C);
 #endif
 }
 
@@ -251,7 +268,10 @@ static void drawQuoteAction(uint32_t elapsed) {
   skin::drawCharacter(canvas, (int)lroundf((float)CX + sway), (int)lroundf(py), e, false, 0.48f,
                       3.14159265f + sway * 0.015f);
 #else
-  (void)elapsed;
+  skin::Expr e;
+  e.happy = 1;
+  skin::drawCharacter(canvas, CX, 128, e, false, 0.45f);
+  if (elapsed < 600) skin::drawBurst(canvas, CX, 128, elapsed / 600.0f, C::WHITE, C::Q_BG);
 #endif
 }
 
@@ -261,7 +281,11 @@ static void drawQuote(uint32_t now) {
 
   if (phase == CLOSED) {
     drawQuoteClosed(now);
+#if defined(SKIN_SPIDER_MASK)
     lastKey = 0;
+#else
+    lastKey = 101u;
+#endif
     return;
   }
   if (phase == OPENING) {

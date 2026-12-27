@@ -547,7 +547,7 @@
       <div class="brand">
         <span id="statusDot" class="status-dot" aria-hidden="true"></span>
         <div>
-          <h1>MiniDesk-C3</h1>
+          <h1 id="devName">MiniDesk-C3</h1>
           <span id="connLabel" class="conn-meta">Belum terhubung</span>
         </div>
       </div>
@@ -1403,7 +1403,14 @@
       const byteLen = (t) => enc.encode(t).length;
 
       function applyBoard(board, feat, bl) {
+        if (board !== boardId) {  // ganti board: buang draf board lama
+          b2Dirty.clear();
+          dirtyCards.clear();
+        }
         boardId = board;
+        const name = board === 2 ? "MiniDesk-B" : "MiniDesk-A";
+        $("devName").textContent = name;
+        document.title = `${name} BLE Dashboard`;
         const b2 = feat.includes("quotes");
         $("tabB2").hidden = !b2;
         $("tabCard").hidden = !feat.includes("cards");
@@ -1422,10 +1429,18 @@
         t.setAttribute("aria-label", "Isi tugas");
         const x = document.createElement("button");
         x.type = "button"; x.className = "btn"; x.textContent = "Hapus";
-        x.addEventListener("click", () => { row.remove(); b2Dirty.add(1); });
+        x.addEventListener("click", () => { row.remove(); b2Dirty.add(1); updateTodoAdd(); });
         row.addEventListener("input", () => b2Dirty.add(1));
+        row.addEventListener("change", () => b2Dirty.add(1));
         row.append(c, t, x);
         $("todoList").appendChild(row);
+        updateTodoAdd();
+      }
+
+      function updateTodoAdd() {
+        const n = $("todoList").children.length;
+        $("todoAdd").disabled = n >= 20;
+        $("todoAdd").textContent = `Tambah Tugas (${n}/20)`;
       }
 
       function fillB2(slot, card) {
@@ -1433,7 +1448,8 @@
         if (slot === 0) { $("qBody").value = card.b; $("qTitle").value = card.t; $("qFrom").value = card.f || ""; }
         if (slot === 1) {
           $("todoList").textContent = "";
-          card.b.split("\n").filter(Boolean).forEach((l) => todoRow(l.startsWith("1|"), l.replace(/^[01]\|/, "")));
+          updateTodoAdd();
+          card.b.split("\n").filter(Boolean).slice(0, 20).forEach((l) => todoRow(l.startsWith("1|"), l.replace(/^[01]\|/, "")));
         }
         if (slot === 2) { $("qrText").value = card.b; $("qrTitle").value = card.t; updateQr(); }
       }
@@ -1476,7 +1492,13 @@
         btn.addEventListener("click", async () => {
           const slot = Number(btn.dataset.save);
           let obj;
-          if (slot === 0) obj = { t: $("qTitle").value || "Daily Quote", b: $("qBody").value, f: $("qFrom").value };
+          if (slot === 0) {
+            const quotes = $("qBody").value.split("\n").map((l) => {
+            const i = l.lastIndexOf("|");  // rapikan spasi "kutipan | sumber"
+            return i < 0 ? l.trim() : `${l.slice(0, i).trim()}|${l.slice(i + 1).trim()}`;
+          }).filter(Boolean);
+            obj = { t: $("qTitle").value.trim() || "Daily Quote", b: quotes.join("\n"), f: $("qFrom").value.trim() };
+          }
           else if (slot === 1) {
             const lines = [...$("todoList").children].map((r) => {
               const [c, t] = r.querySelectorAll("input");
@@ -1487,7 +1509,8 @@
             if (byteLen($("qrText").value) > 134) { showToast("Teks QR maksimal 134 byte"); return; }
             obj = { t: $("qrTitle").value || "Scan aku", b: $("qrText").value.trim(), f: "" };
           }
-          if (await saveCard(slot, obj)) b2Dirty.delete(slot);
+          const wasDirty = b2Dirty.delete(slot);  // edit selama simpan tetap tercatat
+          if (!(await saveCard(slot, obj)) && wasDirty) b2Dirty.add(slot);
         });
       });
       ["qBody", "qTitle", "qFrom"].forEach((id) => $(id).addEventListener("input", () => b2Dirty.add(0)));
@@ -1499,15 +1522,22 @@
       });
       $("b2Reset").addEventListener("click", async () => {
         if (!connected || busy || !confirm("Kembalikan isi Mode 3 ke bawaan?")) return;
+        let ok = false;
+        busy = true;
+        syncButtons();
         try {
           const p = waitAck("cards_rst"); p.catch(() => {});
           await writeCmd("RST_CARDS");
           await p;
           b2Dirty.clear();
-          await syncCards();
+          ok = true;
         } catch (err) {
           addLog(`Reset gagal: ${err.message}`, "err");
+        } finally {
+          busy = false;
+          syncButtons();
         }
+        if (ok) await syncCards();
       });
       if (new URLSearchParams(location.search).get("debug") === "1") {
         $("dbgRow").hidden = false;

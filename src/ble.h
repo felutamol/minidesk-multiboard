@@ -472,8 +472,7 @@ static void handleCmd(const char* cmd) {
     }
     char target[16];
     snprintf(target, sizeof(target), "/p%d.jpg", slot);
-    LittleFS.remove(target);
-    if (!LittleFS.rename("/tmp.jpg", target)) {
+    if (!LittleFS.rename("/tmp.jpg", target)) {  // rename menimpa secara atomik
       LittleFS.remove("/tmp.jpg");
       notifyAck("err_fs");
       return;
@@ -537,7 +536,6 @@ static void handleCmd(const char* cmd) {
     }
     char target[16];
     snprintf(target, sizeof(target), "/c%d.json", slot);
-    LittleFS.remove(target);
     if (!LittleFS.rename("/ctmp.json", target)) {
       LittleFS.remove("/ctmp.json");
       notifyAck("err_fs");
