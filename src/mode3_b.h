@@ -19,6 +19,7 @@ static const Card DEFAULT_CARDS[3] = {
 };
 static Card cards[3] = {DEFAULT_CARDS[0], DEFAULT_CARDS[1], DEFAULT_CARDS[2]};
 static int slot = 0, quoteIdx = 0, page = 0, pages = 1;
+static int cachedQuoteKey = -1;
 static uint32_t openAt = 0, actAt = 0, lastKey = 0xFFFFFFFFu;
 static bool actOn = false, qrLabel = true;
 enum Phase { CLOSED, OPENING, OPEN };
@@ -63,6 +64,17 @@ static constexpr uint16_t K_WHITE   = C::WHITE;
 static constexpr uint16_t K_BLACK   = C::BG;
 #endif
 
+static inline float outBackSoft(float t, float c1 = 1.15f) {
+  t = clamp01(t);
+  const float u = t - 1.0f;
+  return 1.0f + (c1 + 1.0f) * u * u * u + c1 * u * u;
+}
+
+static inline void invalidateCache() {
+  cachedQuoteKey = -1;
+  lastKey = 0xFFFFFFFFu;
+}
+
 static std::vector<std::string> splitLines(const std::string& s) {
   std::vector<std::string> out;
   size_t a = 0;
@@ -75,6 +87,18 @@ static std::vector<std::string> splitLines(const std::string& s) {
   return out;
 }
 
+static int countLines(const std::string& s) {
+  int cnt = 0;
+  size_t a = 0;
+  while (a <= s.size()) {
+    size_t b = s.find('\n', a);
+    if (b == std::string::npos) b = s.size();
+    if (b > a) cnt++;
+    a = b + 1;
+  }
+  return cnt;
+}
+
 static void text(const std::string& s, int x, int y, const lgfx::IFont* f, uint16_t col, bool center) {
   if (s.empty()) return;
   if (center) x -= txt::width(gBuf, s, f) / 2;
@@ -82,7 +106,8 @@ static void text(const std::string& s, int x, int y, const lgfx::IFont* f, uint1
 }
 
 inline void closeAll() {
-  page = 0; actOn = false; phase = CLOSED; qrLabel = true; lastKey = 0xFFFFFFFFu;
+  page = 0; actOn = false; phase = CLOSED; qrLabel = true;
+  invalidateCache();
 }
 inline void nextCard() { slot = (slot + 1) % 3; closeAll(); }
 inline void releasePeek() { actOn = false; lastKey = 0xFFFFFFFFu; }
@@ -92,7 +117,7 @@ inline void setCard(int i, const std::string& title, const std::string& body, co
   cards[i] = {title, body, from};
   if (i == 0) { quoteIdx = 0; phase = CLOSED; actOn = false; }
   page = 0;
-  lastKey = 0xFFFFFFFFu;
+  invalidateCache();
 }
 
 inline void resetCards() {
@@ -108,8 +133,9 @@ inline void click(uint32_t now) {
       openAt = now;
       actOn = false;
     } else if (phase == OPEN) {
-      const int n = (int)splitLines(cards[0].body).size();
+      const int n = countLines(cards[0].body);
       if (n > 1) quoteIdx = (quoteIdx + 1) % n;
+      cachedQuoteKey = -1;
       actOn = true;
       actAt = now;
     }
@@ -128,7 +154,7 @@ inline bool isStatic(uint32_t now) {
 #if defined(SKIN_SPIDER_MASK)
     if (phase == CLOSED) return false;
 #else
-    if (phase == CLOSED) return lastKey == 101u;  // kartu tertutup netral diam
+    if (phase == CLOSED) return lastKey == 101u;
 #endif
     if (phase == OPENING || actOn) return false;
     return lastKey == 100u;
@@ -140,12 +166,12 @@ static void drawQuoteClosed(uint32_t now) {
   gBuf->fillScreen(K_Q_OUTER);
 #if defined(SKIN_SPIDER_MASK)
   const float sway = sinf((float)now / 1050.0f) * 6.5f;
-  const float hx = (float)CX + sway;
-  const float hy = 78.0f + fabsf(sway) * 0.12f;
-  skin::lineA(canvas, (float)CX, 0.0f, hx, hy - 22.0f, K_CREAM, 0.78f);
+  const int hx = (int)lroundf((float)CX + sway);
+  const int hy = (int)lroundf(78.0f + fabsf(sway) * 0.12f);
+  skin::lineA(canvas, (float)CX, 0.0f, (float)hx, (float)(hy - 22), K_CREAM, 0.78f);
   skin::Expr e;
   e.eyeOpen = 1.0f; e.squint = 0.25f; e.annoyed = 0.0f;
-  skin::drawCharacter(canvas, (int)lroundf(hx), (int)lroundf(hy), e, false, 0.56f, sway * 0.02f);
+  skin::drawCharacter(canvas, hx, hy, e, false, 0.56f, sway * 0.02f);
 #else
   (void)now;
   skin::Expr e;
@@ -190,55 +216,76 @@ static void drawQuoteCardBase() {
     text(txt::fit(gBuf, "- " + from, 108, &txt::mont11), CX, 136, &txt::mont11, K_Q_FROM, true);
 }
 
+// Cache kartu quote ke sprite aux supaya animasi asap & bounce bebas biaya wrap/VLW tiap frame
+static void drawQuoteCardBaseCached() {
+  const int key = 2000 + (quoteIdx & 0xFF);
+  if (aux.getBuffer()) {
+    if (auxOwner != AUX_MODE3_CARD || cachedQuoteKey != key) {
+      resetXform();
+      withTarget(&aux, W, H, [&] { drawQuoteCardBase(); });
+      auxOwner = AUX_MODE3_CARD;
+      cachedQuoteKey = key;
+    }
+    blitAux();
+  } else {
+    drawQuoteCardBase();
+  }
+}
+
 static void drawQuoteOpening(uint32_t ms) {
-  if (ms >= 1340) drawQuoteCardBase();
-  else gBuf->fillScreen(K_Q_OUTER);
+  if (ms >= 1360) drawQuoteCardBaseCached();
+  else            gBuf->fillScreen(K_Q_OUTER);
 
 #if defined(SKIN_SPIDER_MASK)
   if (ms < 420) {
     float hy;
-    if (ms < 110) hy = lerpf(78.0f, 87.0f, easeS((float)ms / 110.0f));
-    else          hy = lerpf(87.0f, -42.0f, easeIn((float)(ms - 110) / 310.0f));
-    if (hy > -24.0f) skin::lineA(canvas, (float)CX, 0.0f, (float)CX, hy - 22.0f, K_CREAM, 0.8f);
+    if (ms < 110) hy = lerpf(78.0f, 86.0f, easeS(clamp01((float)ms / 110.0f)));
+    else          hy = lerpf(86.0f, -42.0f, easeIn(clamp01((float)(ms - 110) / 310.0f)));
+    const int ihy = (int)lroundf(hy);
+    if (ihy > -24) skin::lineA(canvas, (float)CX, 0.0f, (float)CX, (float)(ihy - 22), K_CREAM, 0.8f);
     skin::Expr e;
-    e.eyeOpen = (ms < 110) ? 0.82f : 1.15f;
+    e.eyeOpen = (ms < 110) ? 0.82f : 1.12f;
     e.squint  = 0.25f;
-    skin::drawCharacter(canvas, CX, (int)lroundf(hy), e, false, 0.56f);
+    skin::drawCharacter(canvas, CX, ihy, e, false, 0.56f);
     if (ms < 260) {
-      GA = clamp01(1.0f - (float)ms / 260.0f);
+      GA = 1.0f - easeS(clamp01((float)ms / 260.0f));
       text(txt::fit(gBuf, cards[0].title, 120, &txt::mont12), CX, 134, &txt::mont12, K_CREAM, true);
       GA = 1.0f;
     }
   } else if (ms < 1040) {
     const float dropT = clamp01((float)(ms - 420) / 480.0f);
-    const float by = lerpf(-24.0f, 80.0f, outBack(dropT));
-    const float jitter = (ms > 880) ? sinf((float)ms * 0.14f) * 2.2f : 0.0f;
+    const float by = lerpf(-24.0f, 80.0f, outBackSoft(dropT, 1.05f));
+    // Frekuensi 0.048 rad/ms agar tidak aliasing di 25-30 FPS, amplitudo naik halus
+    const float jitAmp = easeS(clamp01((float)(ms - 820) / 160.0f));
+    const float jitter = sinf((float)ms * 0.048f) * 1.8f * jitAmp;
     const float bx = (float)CX + jitter;
     skin::lineA(canvas, (float)CX, 0.0f, bx, by - 10.0f, K_WHITE, 0.9f);
-    const bool flash = (ms > 820) && (((ms / 55u) & 1u) == 0);
-    const float r = 10.0f + ((ms > 880) ? sinf((float)ms * 0.08f) * 1.1f : 0.0f);
+    const bool flash = (ms > 820) && (((ms / 60u) & 1u) == 0);
+    const float r = 10.0f + sinf((float)ms * 0.042f) * 0.9f * jitAmp;
     skin::drawWebPackage(canvas, bx, by, r, flash);
   } else if (ms < 1580) {
-    const float u = (float)(ms - 1040) / 540.0f;
-    skin::drawSmokeBurst(canvas, CX, 80, outCubic(clamp01(u / 0.72f)), 0.0f, 1.0f);
-    skin::drawFullScreenWeb(canvas, (float)CX, 80.0f,
-                            outCubic(clamp01((u - 0.05f) / 0.75f)), clamp01(u * 3.0f));
-    if (ms < 1160) {
-      const float fl = 1.0f - (float)(ms - 1040) / 120.0f;
-      rectA(0, 0, W, H, K_WHITE, fl * 0.55f);
+    const float u = clamp01((float)(ms - 1040) / 540.0f);
+    const float smokeEx = outCubic(clamp01(u / 0.62f));
+    const float webEx   = outCubic(clamp01((u - 0.04f) / 0.72f));
+    const float webA    = easeS(clamp01(u * 2.8f)) * 0.94f;
+    skin::drawSmokeBurst(canvas, CX, 80, smokeEx, 0.0f, 1.0f);
+    skin::drawFullScreenWeb(canvas, (float)CX, 80.0f, webEx, webA);
+    if (ms < 1180) {
+      const float fl = 1.0f - clamp01((float)(ms - 1040) / 140.0f);
+      rectA(0, 0, W, H, K_WHITE, fl * fl * 0.45f);
     }
   } else {
     const float fadeT = clamp01((float)(ms - 1580) / (float)(QUOTE_OPEN_MS - 1580));
     const float alpha = 1.0f - easeS(fadeT);
-    skin::drawSmokeBurst(canvas, CX, 80, 1.0f, fadeT, alpha);
-    skin::drawFullScreenWeb(canvas, (float)CX, 80.0f, 1.0f + fadeT * 0.08f, alpha * 0.92f);
+    skin::drawSmokeBurst(canvas, CX, 80, 1.0f, easeS(fadeT), alpha);
+    // Tepat di ms=1580, webA bernilai 0.94f pada kedua fase (tidak melompat)
+    skin::drawFullScreenWeb(canvas, (float)CX, 80.0f, 1.0f + easeS(fadeT) * 0.08f, alpha * 0.94f);
   }
 #else
-  // Asap ringan: 9 lingkaran satu lapis, integer. Mengembang lalu menyusut
   static const int8_t P[9][2] = {{-42,-52},{22,-56},{-10,-24},{40,-16},{-44,8},{12,14},{42,44},{-28,52},{8,62}};
   const int half = QUOTE_OPEN_MS / 2;
   const bool reveal = (int)ms >= half;
-  if (reveal) drawQuoteCardBase();
+  if (reveal) drawQuoteCardBaseCached();
   const int r = 44 * (reveal ? (int)QUOTE_OPEN_MS - (int)ms : (int)ms) / half;
   if (r > 1)
     for (int i = 0; i < 9; i++) gBuf->fillCircle(CX + P[i][0], 80 + P[i][1], r, 0xC69C);
@@ -249,24 +296,51 @@ static void drawQuoteAction(uint32_t elapsed) {
 #if defined(SKIN_SPIDER_MASK)
   if (elapsed > 360) {
     const float wIn  = outCubic(clamp01((float)(elapsed - 360) / 480.0f));
-    const float wOut = (elapsed < 2850) ? 1.0f : clamp01(1.0f - easeS((float)(elapsed - 2850) / 700.0f));
-    skin::drawCornerWebOverlay(canvas,   3.0f,   3.0f,  0.0f,       1.5707963f, wIn * 0.88f, wOut * 0.82f);
-    skin::drawCornerWebOverlay(canvas, 125.0f,   3.0f,  1.5707963f, 1.5707963f, wIn * 0.94f, wOut * 0.86f);
-    skin::drawCornerWebOverlay(canvas,   3.0f, 157.0f, -1.5707963f, 1.5707963f, wIn * 0.62f, wOut * 0.65f);
-    skin::drawCornerWebOverlay(canvas, 125.0f, 157.0f,  3.1415926f, 1.5707963f, wIn * 0.66f, wOut * 0.68f);
+    const float wInA = easeS(clamp01((float)(elapsed - 360) / 260.0f));
+    // Clamp input sebelum easeS() agar jaring sudut tidak muncul balik di >3550 ms
+    const float wOut = (elapsed < 2850)
+      ? 1.0f
+      : (1.0f - easeS(clamp01((float)(elapsed - 2850) / 700.0f)));
+    const float wA = wInA * wOut;
+    skin::drawCornerWebOverlay(canvas,   3.0f,   3.0f,  0.0f,       1.5707963f, wIn * 0.88f, wA * 0.82f);
+    skin::drawCornerWebOverlay(canvas, 125.0f,   3.0f,  1.5707963f, 1.5707963f, wIn * 0.94f, wA * 0.86f);
+    skin::drawCornerWebOverlay(canvas,   3.0f, 157.0f, -1.5707963f, 1.5707963f, wIn * 0.62f, wA * 0.65f);
+    skin::drawCornerWebOverlay(canvas, 125.0f, 157.0f,  3.1415926f, 1.5707963f, wIn * 0.66f, wA * 0.68f);
   }
-  float py;
-  if (elapsed < 620)       py = lerpf(-34.0f, 34.0f, outBack((float)elapsed / 620.0f));
-  else if (elapsed < 3100) py = 34.0f + sinf((float)elapsed / 290.0f) * 1.6f;
-  else                     py = lerpf(34.0f, -36.0f, easeIn((float)(elapsed - 3100) / 700.0f));
 
-  const float sway  = sinf((float)elapsed / 420.0f) * 3.8f;
-  const float blink = (elapsed > 1480 && elapsed < 1660) ? 0.08f : 1.0f;
-  skin::lineA(canvas, (float)CX, 0.0f, (float)CX + sway, py - 15.0f, K_WHITE, 0.88f);
+  static constexpr uint32_t DROP_MS = 680;
+  static constexpr uint32_t EXIT_AT = 3100;
+  auto bobAt = [](uint32_t t) -> float {
+    const float env = easeS(clamp01((float)(t - DROP_MS) / 260.0f));
+    return sinf((float)(t - DROP_MS) / 290.0f) * 1.6f * env;
+  };
+
+  float py;
+  if (elapsed < DROP_MS) {
+    py = lerpf(-34.0f, 34.0f, outBackSoft((float)elapsed / (float)DROP_MS, 1.1f));
+  } else if (elapsed < EXIT_AT) {
+    py = 34.0f + bobAt(elapsed);
+  } else {
+    const float startY = 34.0f + bobAt(EXIT_AT);
+    py = lerpf(startY, -36.0f, easeIn(clamp01((float)(elapsed - EXIT_AT) / (float)(QUOTE_ACT_MS - EXIT_AT))));
+  }
+
+  const float swayEnv = easeS(clamp01((float)elapsed / 260.0f));
+  const float sway    = sinf((float)elapsed / 420.0f) * 3.8f * swayEnv;
+  const int   ix      = (int)lroundf((float)CX + sway);
+  const int   iy      = (int)lroundf(py);
+
+  // Kedip halus cosine selama 260 ms (bukan snap biner 1 frame)
+  float blink = 1.0f;
+  if (elapsed >= 1440 && elapsed <= 1700) {
+    const float bt = (float)(elapsed - 1440) / 260.0f;
+    blink = 0.08f + 0.92f * (0.5f * (1.0f + cosf(bt * 6.2831853f)));
+  }
+
+  skin::lineA(canvas, (float)CX, 0.0f, (float)ix, (float)(iy - 15), K_WHITE, 0.88f);
   skin::Expr e;
   e.eyeOpen = blink; e.squint = 0.25f;
-  skin::drawCharacter(canvas, (int)lroundf((float)CX + sway), (int)lroundf(py), e, false, 0.48f,
-                      3.14159265f + sway * 0.015f);
+  skin::drawCharacter(canvas, ix, iy, e, false, 0.48f, 3.14159265f + sway * 0.015f);
 #else
   skin::Expr e;
   e.happy = 1;
@@ -293,7 +367,7 @@ static void drawQuote(uint32_t now) {
     lastKey = 0;
     return;
   }
-  drawQuoteCardBase();
+  drawQuoteCardBaseCached();
   if (actOn) {
     drawQuoteAction(now - actAt);
     lastKey = 0;
@@ -349,7 +423,7 @@ static void drawTodo() {
 static void drawQr() {
   gBuf->fillScreen(K_BG);
   std::string s = cards[2].body.substr(0, cards[2].body.find('\n'));
-  while (s.size() > 134) txt::popChar(s);  // batas versi 6
+  while (s.size() > 134) txt::popChar(s);  // batas versi 6 di dashboard
   if (s.empty()) {
     stext("Isi dari dashboard", CX, 80, &fonts::Font0, K_MUTED);
     lastKey = 3u;
@@ -357,6 +431,7 @@ static void drawQr() {
   }
   const int y = qrLabel ? 8 : 20;
   gBuf->fillRect(4, y, 120, 120, K_WHITE);
+  // Perhatian: versi dikunci ke 4 (teks >78 B bisa gagal bila tidak dinaikkan ke 6)
   gBuf->qrcode(s.c_str(), 4, y, 120, 4, false);
   if (qrLabel)
     text(txt::fit(gBuf, cards[2].title, 120, &txt::mont12), CX, 147, &txt::mont12, K_CREAM, true);

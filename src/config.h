@@ -24,7 +24,7 @@ constexpr int8_t PIN_TFT_PWR  = 3;   // Board 2 PCB: gate AO3401 (LOW = nyala)
 constexpr int8_t PIN_BAT_ADC  = 0;
 
 #define USE_LOW_CPU_CLOCK     1
-#define CPU_MHZ               80
+#define CPU_MHZ               160    // 160 MHz agar alpha-blend & float animasi halus (80 untuk lebih hemat daya)
 #define USE_PANEL_ST7735S     1
 
 constexpr uint16_t TFT_W            = 128;
@@ -58,8 +58,8 @@ constexpr uint32_t IDLE_DEEP_MS     = BOARD_DEEP_MIN * 60000UL;        // 0 = ma
 constexpr uint32_t IDLE_DEEP_LOW_MS = BOARD_DEEP_LOW_MIN * 60000UL;    // baterai < 25%
 
 // ===================== TIMING & FPS =====================
-constexpr uint32_t TARGET_FRAME_MS  = 40;    // 25 FPS (38 = ~26,3 FPS, 36 = ~27,8 FPS)
-constexpr uint32_t SLEEP_FRAME_MS   = 100;   // 10 FPS saat chibi tidur
+constexpr uint32_t TARGET_FRAME_MS  = 33;    // ~30 FPS
+constexpr uint32_t SLEEP_FRAME_MS   = 66;    // ~15 FPS saat chibi tidur (lebih halus dari 10 FPS)
 constexpr uint32_t EDGE_DEBOUNCE_MS = 30;
 constexpr uint32_t CLICK_WIN_MS     = 350;
 constexpr uint32_t LONG_PRESS_MS    = 1500;

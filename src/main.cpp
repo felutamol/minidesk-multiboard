@@ -191,7 +191,6 @@ static void handle(ButtonEvent e, uint32_t now) {
 
   if (e == BTN_LONG_PRESS) {
     const uint32_t cur = millis();
-    // Pengaman anti double-trigger bila tombol sedikit memantul saat ditekan lama
     if (bleToggledOnce && (uint32_t)(cur - lastBleToggleMs) < 400) return;
     bleToggledOnce = true;
     lastBleToggleMs = cur;
@@ -239,7 +238,6 @@ static void batteryIcon() {
 
 static void overlays(uint32_t now) {
   resetXform();
-  // Saat boot: tampil bila ada baterai. Sesudahnya: hanya bila baterai lemah
   if (batPercent >= 0 && (bl::lowBat || now - bootAt < BOOT_MS)) batteryIcon();
   if (mode == 1 && now - bootAt < BOOT_MS) {
     for (int dx = -1; dx <= 1; dx++)
@@ -308,7 +306,7 @@ void setup() {
   mode1::lastActivity = bootAt;
   lastInputMs = bootAt;
 
-  if (fromButton) {  // kembali ke tampilan sebelum deep sleep
+  if (fromButton) {
     mode2::setSlot(rtcPhoto, bootAt);
     mode3::slot = rtcCard;
     mode1::goTo(rtcExpr, bootAt);
@@ -319,8 +317,8 @@ void setup() {
 void loop() {
   static uint32_t tTemp = 0;
   if (millis() - tTemp >= 10000) {
-  tTemp = millis();
-  Serial.printf("[TEMP] %.1f C\n", temperatureRead());
+    tTemp = millis();
+    Serial.printf("[TEMP] %.1f C\n", temperatureRead());
   }
 
   const uint32_t now = millis();
@@ -329,7 +327,8 @@ void loop() {
   powerUpdate(millis());
 
   const bool bleNow = ble::isActive();
-  const bool sleeping = mode == 1 && mode1::target == 4 && now - mode1::popStart > 600;
+  // Tunggu 1200 ms agar transisi mata, gaze, tilt, & zoom selesai di FPS penuh
+  const bool sleeping = mode == 1 && mode1::target == 4 && now - mode1::popStart > 1200;
   if (bl::batteryDue(now)) checkBattery();
 #if HAS_BACKLIGHT
   bl::update(tft, (bleNow && !peer::inFlower()) || sleeping, millis());
@@ -344,7 +343,7 @@ void loop() {
   const bool inFlower = bleNow && peer::inFlower();
   if (wasFlower && !inFlower) ble::markDirty();
   wasFlower = inFlower;
-  if (inFlower) {  // melambat ke 10 FPS setelah 60 detik tanpa klik
+  if (inFlower) {
     const uint32_t ms = millis();
     if (ms - lastFrame >= (ms - peer::inputAt < 60000 ? TARGET_FRAME_MS : SLEEP_FRAME_MS)) {
       lastFrame = ms;
@@ -365,11 +364,10 @@ void loop() {
     return;
   }
 
-  // FPS rendah hanya setelah transisi ke pose tidur selesai (pop + lipatan telinga)
   const uint32_t frameMs = sleeping ? SLEEP_FRAME_MS : TARGET_FRAME_MS;
 
   static bool bootOverlay = true;
-  if (bootOverlay && now - bootAt >= BOOT_MS) {  // bersihkan overlay boot di layar statis
+  if (bootOverlay && now - bootAt >= BOOT_MS) {
     bootOverlay = false;
     forceRedraw = true;
   }
@@ -395,7 +393,7 @@ void loop() {
     }
     delay(4);
   } else {
-    delay(8);  // mode diam (foto / kartu statis) → CPU santai
+    delay(8);
   }
 
   if (now - statAt >= 3000) {
