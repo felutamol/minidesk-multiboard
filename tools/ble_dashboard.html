@@ -349,6 +349,16 @@
       touch-action: none;
     }
 
+    #spPreviewCanvas {
+      width: 100%;
+      max-width: 288px;
+      aspect-ratio: 4 / 1;
+      border-radius: 8px;
+      background: #000000;
+      border: 1px solid var(--border);
+      display: block;
+    }
+
     .preview-info {
       font-family: var(--mono);
       font-size: 12px;
@@ -689,11 +699,32 @@
         <button type="button" class="btn btn-primary b2-act" data-save="1">Simpan To-Do</button>
       </div>
 
-      <div class="panel-head" style="margin-top:20px;"><h2>QR Code</h2><p id="qrInfo" class="hint">0 / 134 B</p></div>
-      <div class="field"><input id="qrText" type="text" aria-label="Teks atau URL untuk QR" placeholder="https://..."></div>
-      <div class="field"><input id="qrTitle" type="text" maxlength="20" aria-label="Judul QR" placeholder="Judul, mis. Scan aku"></div>
+      <div class="panel-head" style="margin-top:20px;"><h2>QR / Spotify Code</h2><p id="s2Hint" class="hint">Mode QR standar</p></div>
+      <div class="card-slot-row" style="grid-template-columns:repeat(2,1fr);" role="group" aria-label="Pilih tipe Slot 2">
+        <button type="button" class="slot-btn" data-s2mode="qr" aria-pressed="true">QR Biasa</button>
+        <button type="button" class="slot-btn" data-s2mode="sp" aria-pressed="false">Spotify Code</button>
+      </div>
+
+      <div id="s2QrPane">
+        <div class="field"><label for="qrText">Teks / URL <span id="qrInfo">0 / 134 B</span></label><input id="qrText" type="text" placeholder="https://..."></div>
+        <div class="field"><label for="qrTitle">Judul</label><input id="qrTitle" type="text" maxlength="20" placeholder="Judul, mis. Scan aku"></div>
+      </div>
+
+      <div id="s2SpPane" hidden>
+        <div class="field">
+          <label for="spFile">Upload file .svg Spotify <span id="spInfo">Belum ada SVG</span></label>
+          <input id="spFile" type="file" accept=".svg,image/svg+xml" class="file-input">
+        </div>
+        <div class="preview-box" style="margin-bottom:14px;padding:12px;">
+          <canvas id="spPreviewCanvas" width="256" height="64" aria-label="Pratinjau Spotify Code tegak"></canvas>
+          <div id="spCodeMeta" class="preview-info">Download SVG dari spotifycodes.com</div>
+        </div>
+        <div class="field"><label for="spTitle">Judul lagu (opsional)</label><input id="spTitle" type="text" maxlength="20" placeholder="Contoh: Midnight Guitar"></div>
+        <div class="field"><label for="spArtist">Artis / subjudul (opsional)</label><input id="spArtist" type="text" maxlength="24" placeholder="Contoh: Kotaro Oshio"></div>
+      </div>
+
       <div class="btn-row">
-        <button type="button" class="btn btn-primary b2-act" data-save="2">Simpan QR</button>
+        <button type="button" id="s2SaveBtn" class="btn btn-primary b2-act" data-save="2">Simpan QR</button>
         <button type="button" id="b2Reset" class="btn btn-danger b2-act">Reset Semua</button>
       </div>
     </section>
@@ -729,6 +760,8 @@
       const MAX_JPG_BYTES = 24576;
       const MAX_CARD_JSON = 3000;
       const CHUNK_SIZE = 180;
+
+      const SPOTIFY_LOGO_PATH = "M31.1897 0.0240432C14.6347 -0.632948 0.681043 12.2549 0.024052 28.8097C-0.633075 45.3665 12.2553 59.319 28.8103 59.976C45.366 60.633 59.3188 47.7458 59.976 31.1893C60.633 14.6343 47.7453 0.681005 31.1897 0.0240432ZM43.8535 43.9722C43.4793 44.6292 42.7525 44.9595 42.0468 44.8602C41.829 44.8298 41.6135 44.7582 41.4105 44.6427C37.4455 42.3855 33.1242 40.9165 28.5667 40.276C24.0095 39.6355 19.4507 39.8565 15.0169 40.9335C14.0555 41.1667 13.0871 40.5768 12.8536 39.6155C12.6202 38.654 13.2103 37.6857 14.1715 37.452C19.0471 36.2682 24.058 36.0247 29.0655 36.7285C34.073 37.4322 38.8228 39.0475 43.1828 41.5293C44.0425 42.0187 44.3428 43.1125 43.8535 43.9722ZM47.7962 36.0967C47.1842 37.2277 45.771 37.6495 44.6403 37.037C39.9998 34.527 34.9767 32.879 29.7105 32.139C24.4443 31.3988 19.1614 31.5982 14.0087 32.732C13.7298 32.7935 13.4517 32.8022 13.1846 32.7647C12.2487 32.633 11.4492 31.9355 11.2343 30.9585C10.958 29.7025 11.752 28.4602 13.008 28.184C18.7039 26.9305 24.5416 26.7097 30.3585 27.5272C36.1758 28.3447 41.7262 30.1663 46.8558 32.941C47.987 33.5527 48.408 34.9657 47.7962 36.0967ZM52.1663 27.2192C51.5905 28.3263 50.3935 28.9 49.2245 28.7358C48.9105 28.6915 48.5987 28.5942 48.3012 28.4398C42.8988 25.6305 37.0798 23.7731 31.006 22.9195C24.9326 22.0659 18.8271 22.2474 12.8592 23.4587C11.3078 23.7732 9.79528 22.7712 9.48055 21.2201C9.16582 19.669 10.1679 18.1563 11.7191 17.8414C18.3266 16.5002 25.084 16.2991 31.8038 17.2435C38.5238 18.188 44.9642 20.2439 50.9457 23.3543C52.35 24.0846 52.8963 25.815 52.1663 27.2192Z";
 
       const DEFAULT_CARDS = [
         { t: "Happy Bday!", b: "Semoga sehat selalu & makin sukses ya", f: "F" },
@@ -771,6 +804,12 @@
       const sendCardBtn = $("sendCardBtn");
       const resetCardsBtn = $("resetCardsBtn");
 
+      const spPreviewCanvas = $("spPreviewCanvas");
+      const spCtx = spPreviewCanvas.getContext("2d");
+      const spFile = $("spFile");
+      const spInfo = $("spInfo");
+      const spCodeMeta = $("spCodeMeta");
+
       const clearLogBtn = $("clearLogBtn");
       const doneBtn = $("doneBtn");
       const abortBtn = $("abortBtn");
@@ -794,11 +833,11 @@
       let lastJpgBytes = null;
 
       let connecting = false;
-      let cardRx = null;             // potongan kartu yang sedang diterima
-      const dirtyCards = new Set();  // slot yang diedit tapi belum disimpan
-      let aborted = false;      // pengguna menekan Batal
-      let committing = false;   // END/CEND sudah dikirim, tidak bisa dibatalkan
-      let gattChain = Promise.resolve(); // Web Bluetooth hanya boleh 1 operasi GATT sekaligus
+      let cardRx = null;
+      const dirtyCards = new Set();
+      let aborted = false;
+      let committing = false;
+      let gattChain = Promise.resolve();
 
       function gatt(op) {
         const run = gattChain.then(op);
@@ -834,12 +873,11 @@
         let w = 0;
         for (const ch of text) {
           const c = ch.codePointAt(0);
-          w += c < 0x80 ? (widths[c - 32] || 0) : 12; // Jepang/Korea 12 px
+          w += c < 0x80 ? (widths[c - 32] || 0) : 12;
         }
         return w;
       }
 
-      /* Meniru txt::wrap() di src/text.h */
       function wrapLines(text, maxW, widths) {
         const out = [];
         let line = "", word = "", space = false;
@@ -994,7 +1032,7 @@
       function onStatusNotify(e) {
         const v = e.target.value;
         const bytes = v.buffer ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
-        if (bytes[0] === 0x01) { // potongan isi kartu
+        if (bytes[0] === 0x01) {
           if (cardRx) cardRx.push(...bytes.subarray(1));
           return;
         }
@@ -1021,7 +1059,6 @@
         }
       }
 
-      /* Ambil isi 3 kartu dari perangkat agar form sama dengan yang tersimpan */
       async function syncCards() {
         if (!connected || busy) return;
         busy = true;
@@ -1095,7 +1132,7 @@
           addLog(`Terhubung ke ${device.name || "MiniDesk-C3"}.`, "ok");
           showToast("Terhubung ke MiniDesk-C3");
           try {
-            await gatt(() => cStatus.readValue()); // memicu onStatusNotify (baterai & heap)
+            await gatt(() => cStatus.readValue());
           } catch (err) {
             addLog(`Status awal tidak terbaca: ${err.message}`, "warn");
           }
@@ -1397,13 +1434,15 @@
         }
       });
 
-      /* ===== Board 2 & auto-detect ===== */
+      /* ===== Board 2 & QR / Spotify Code ===== */
       let boardId = 1;
+      let s2Mode = "qr";
+      let spBars = "";
       const b2Dirty = new Set();
       const byteLen = (t) => enc.encode(t).length;
 
       function applyBoard(board, feat, bl) {
-        if (board !== boardId) {  // ganti board: buang draf board lama
+        if (board !== boardId) {
           b2Dirty.clear();
           dirtyCards.clear();
         }
@@ -1443,6 +1482,123 @@
         $("todoAdd").textContent = `Tambah Tugas (${n}/20)`;
       }
 
+      function extractSpotifyBars(body) {
+        const first = String(body || "").split(/\r?\n/)[0];
+        return /^sp1:[0-7]{23}$/.test(first) ? first.slice(4) : "";
+      }
+
+      function setS2Mode(mode, markDirty = false) {
+        s2Mode = mode === "sp" ? "sp" : "qr";
+        document.querySelectorAll("[data-s2mode]").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.s2mode === s2Mode));
+        });
+        $("s2QrPane").hidden = s2Mode !== "qr";
+        $("s2SpPane").hidden = s2Mode !== "sp";
+        $("s2SaveBtn").textContent = s2Mode === "sp" ? "Simpan Spotify" : "Simpan QR";
+        $("s2Hint").textContent = s2Mode === "sp" ? "Code tegak + animasi gitar" : "Mode QR standar";
+        if (markDirty) b2Dirty.add(2);
+      }
+
+      function parseSpotifySvg(xmlText) {
+        const doc = new DOMParser().parseFromString(xmlText, "image/svg+xml");
+        if (doc.querySelector("parsererror")) {
+          throw new Error("File SVG tidak valid atau rusak.");
+        }
+        const svg = doc.documentElement;
+        if (!svg || svg.localName.toLowerCase() !== "svg") {
+          throw new Error("Root file bukan elemen <svg>.");
+        }
+        let vbW = 400, vbH = 100;
+        const vb = svg.getAttribute("viewBox");
+        if (vb) {
+          const parts = vb.trim().split(/[\s,]+/).map(Number);
+          if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+            vbW = parts[2];
+            vbH = parts[3];
+          }
+        } else {
+          const aw = parseFloat(svg.getAttribute("width"));
+          const ah = parseFloat(svg.getAttribute("height"));
+          if (aw > 0 && ah > 0) { vbW = aw; vbH = ah; }
+        }
+
+        const bars = Array.from(svg.querySelectorAll("rect"))
+          .filter((el) => !el.closest("defs, clipPath, mask"))
+          .map((el) => ({
+            x: parseFloat(el.getAttribute("x") || "0"),
+            w: parseFloat(el.getAttribute("width") || "0"),
+            h: parseFloat(el.getAttribute("height") || "0")
+          }))
+          .filter((r) => !(r.w >= vbW * 0.75 && r.h >= vbH * 0.75))
+          .filter((r) => r.w > 0 && r.h > 0 && r.w < vbW * 0.15 && r.h >= vbH * 0.05)
+          .sort((a, b) => a.x - b.x);
+
+        if (bars.length !== 23) {
+          throw new Error(`Terdeteksi ${bars.length} bar (Spotify Code butuh 23 bar). Unduh ulang SVG dari spotifycodes.com.`);
+        }
+
+        // Standar spotifycodes.com: viewBox tinggi 100 -> tinggi bar 11, 18, 25, 32, 39, 46, 53, 60
+        const hNorms = bars.map((r) => r.h / vbH);
+        const matchesStd = hNorms.every((hn) => {
+          const lv = (hn - 0.11) / 0.07;
+          return lv >= -0.3 && lv <= 7.3 && Math.abs(lv - Math.round(lv)) < 0.28;
+        });
+
+        let levels;
+        if (matchesStd) {
+          levels = hNorms.map((hn) => Math.max(0, Math.min(7, Math.round((hn - 0.11) / 0.07))));
+        } else {
+          const minH = Math.min(...hNorms);
+          const maxH = Math.max(...hNorms);
+          const span = maxH - minH;
+          levels = hNorms.map((hn) => span > 0 ? Math.max(0, Math.min(7, Math.round(((hn - minH) / span) * 7))) : 0);
+        }
+        return levels.join("");
+      }
+
+      function renderSpotifyPreview() {
+        const w = spPreviewCanvas.width;
+        const h = spPreviewCanvas.height;
+        spCtx.fillStyle = "#000000";
+        spCtx.fillRect(0, 0, w, h);
+
+        if (!/^[0-7]{23}$/.test(spBars)) {
+          spCtx.strokeStyle = "#2a2f3a";
+          spCtx.strokeRect(2, 2, w - 4, h - 4);
+          spCtx.fillStyle = "#9aa3b2";
+          spCtx.font = "12px sans-serif";
+          spCtx.textAlign = "center";
+          spCtx.textBaseline = "middle";
+          spCtx.fillText("Upload file .svg Spotify Code", w / 2, h / 2);
+          return;
+        }
+
+        const scale = w / 400;
+        spCtx.save();
+        spCtx.translate(20 * scale, 20 * scale);
+        spCtx.scale(scale, scale);
+        spCtx.fillStyle = "#ffffff";
+        spCtx.fill(new Path2D(SPOTIFY_LOGO_PATH));
+        spCtx.restore();
+
+        const barW = 6.71 * scale;
+        const rCap = barW / 2;
+        spCtx.fillStyle = "#ffffff";
+        for (let i = 0; i < 23; i++) {
+          const lv = Number(spBars[i]);
+          const bh = (11 + 7 * lv) * scale;
+          const bx = (100 + i * 12.42) * scale;
+          const by = (h - bh) / 2;
+          spCtx.beginPath();
+          if (spCtx.roundRect) {
+            spCtx.roundRect(bx, by, barW, bh, rCap);
+            spCtx.fill();
+          } else {
+            spCtx.fillRect(bx, by, barW, bh);
+          }
+        }
+      }
+
       function fillB2(slot, card) {
         if (b2Dirty.has(slot)) return;
         if (slot === 0) { $("qBody").value = card.b; $("qTitle").value = card.t; $("qFrom").value = card.f || ""; }
@@ -1451,7 +1607,24 @@
           updateTodoAdd();
           card.b.split("\n").filter(Boolean).slice(0, 20).forEach((l) => todoRow(l.startsWith("1|"), l.replace(/^[01]\|/, "")));
         }
-        if (slot === 2) { $("qrText").value = card.b; $("qrTitle").value = card.t; updateQr(); }
+        if (slot === 2) {
+          const bars = extractSpotifyBars(card.b);
+          if (bars) {
+            spBars = bars;
+            $("spTitle").value = card.t || "";
+            $("spArtist").value = card.f || "";
+            spInfo.textContent = "23 bar siap";
+            spInfo.style.color = "var(--accent)";
+            spCodeMeta.textContent = `sp1:${bars}`;
+            setS2Mode("sp", false);
+          } else {
+            $("qrText").value = card.b || "";
+            $("qrTitle").value = card.t || "";
+            updateQr();
+            setS2Mode("qr", false);
+          }
+          renderSpotifyPreview();
+        }
       }
 
       function updateQr() {
@@ -1488,38 +1661,78 @@
         }
       }
 
+      document.querySelectorAll("[data-s2mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setS2Mode(btn.dataset.s2mode, true);
+        });
+      });
+
+      spFile.addEventListener("change", async () => {
+        const file = spFile.files && spFile.files[0];
+        if (!file) return;
+        try {
+          const xml = await file.text();
+          const bars = parseSpotifySvg(xml);
+          spBars = bars;
+          spInfo.textContent = "23 bar valid";
+          spInfo.style.color = "var(--accent)";
+          spCodeMeta.textContent = `${file.name} -> sp1:${bars}`;
+          b2Dirty.add(2);
+          renderSpotifyPreview();
+          addLog(`SVG Spotify dimuat: ${file.name} (sp1:${bars})`, "ok");
+          showToast("SVG Spotify siap dikirim");
+        } catch (err) {
+          spBars = "";
+          spInfo.textContent = "SVG gagal dibaca";
+          spInfo.style.color = "#f08a86";
+          spCodeMeta.textContent = err.message;
+          renderSpotifyPreview();
+          addLog(`Gagal parse SVG: ${err.message}`, "err");
+          showToast(err.message);
+        } finally {
+          spFile.value = "";
+        }
+      });
+
       document.querySelectorAll("[data-save]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const slot = Number(btn.dataset.save);
           let obj;
           if (slot === 0) {
             const quotes = $("qBody").value.split("\n").map((l) => {
-            const i = l.lastIndexOf("|");  // rapikan spasi "kutipan | sumber"
-            return i < 0 ? l.trim() : `${l.slice(0, i).trim()}|${l.slice(i + 1).trim()}`;
-          }).filter(Boolean);
+              const i = l.lastIndexOf("|");
+              return i < 0 ? l.trim() : `${l.slice(0, i).trim()}|${l.slice(i + 1).trim()}`;
+            }).filter(Boolean);
             obj = { t: $("qTitle").value.trim() || "Daily Quote", b: quotes.join("\n"), f: $("qFrom").value.trim() };
-          }
-          else if (slot === 1) {
+          } else if (slot === 1) {
             const lines = [...$("todoList").children].map((r) => {
               const [c, t] = r.querySelectorAll("input");
               return t.value.trim() ? `${c.checked ? 1 : 0}|${t.value.trim()}` : "";
             }).filter(Boolean);
             obj = { t: "To-Do", b: lines.join("\n"), f: "" };
+          } else if (s2Mode === "sp") {
+            if (!/^[0-7]{23}$/.test(spBars)) { showToast("Upload file .svg Spotify terlebih dahulu"); return; }
+            obj = { t: $("spTitle").value.trim() || "Now Playing", b: "sp1:" + spBars, f: $("spArtist").value.trim() };
           } else {
             if (byteLen($("qrText").value) > 134) { showToast("Teks QR maksimal 134 byte"); return; }
             obj = { t: $("qrTitle").value || "Scan aku", b: $("qrText").value.trim(), f: "" };
           }
-          const wasDirty = b2Dirty.delete(slot);  // edit selama simpan tetap tercatat
+          const wasDirty = b2Dirty.delete(slot);
           if (!(await saveCard(slot, obj)) && wasDirty) b2Dirty.add(slot);
         });
       });
+
       ["qBody", "qTitle", "qFrom"].forEach((id) => $(id).addEventListener("input", () => b2Dirty.add(0)));
       $("qrText").addEventListener("input", () => { b2Dirty.add(2); updateQr(); });
       $("qrTitle").addEventListener("input", () => b2Dirty.add(2));
+      $("spTitle").addEventListener("input", () => b2Dirty.add(2));
+      $("spArtist").addEventListener("input", () => b2Dirty.add(2));
+
       $("todoAdd").addEventListener("click", () => {
         if ($("todoList").children.length >= 20) { showToast("Maksimal 20 tugas"); return; }
         todoRow(false, ""); b2Dirty.add(1);
       });
+
       $("b2Reset").addEventListener("click", async () => {
         if (!connected || busy || !confirm("Kembalikan isi Mode 3 ke bawaan?")) return;
         let ok = false;
@@ -1530,6 +1743,11 @@
           await writeCmd("RST_CARDS");
           await p;
           b2Dirty.clear();
+          spBars = "";
+          spInfo.textContent = "Belum ada SVG";
+          spInfo.style.color = "var(--muted)";
+          spCodeMeta.textContent = "Download SVG dari spotifycodes.com";
+          renderSpotifyPreview();
           ok = true;
         } catch (err) {
           addLog(`Reset gagal: ${err.message}`, "err");
@@ -1539,6 +1757,7 @@
         }
         if (ok) await syncCards();
       });
+
       if (new URLSearchParams(location.search).get("debug") === "1") {
         $("dbgRow").hidden = false;
         $("dbgBoard").addEventListener("change", (e) => {
@@ -1643,6 +1862,7 @@
 
       if (!navigator.bluetooth) bleWarning.classList.add("show");
       drawPlaceholder();
+      renderSpotifyPreview();
       loadCardDraft(0);
     })();
   </script>
