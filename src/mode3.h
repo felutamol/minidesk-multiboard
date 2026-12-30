@@ -7,7 +7,7 @@
 #include "text.h"
 #include "mode1.h"
 
-namespace mode3 {
+namespace cardsA {
 
 enum Type { PARTY, QUOTE, LETTER };
 enum Phase { CLOSED, OPENING, OPEN };
@@ -29,7 +29,7 @@ struct St { Phase phase; uint32_t t0; int page, n, act; uint32_t actAt; };
 static St st[3] = {{CLOSED,0,0,0,-1,0}, {CLOSED,0,0,0,-1,0}, {CLOSED,0,0,0,-1,0}};
 static std::vector<std::string> letter;
 static int slot = 0;
-static constexpr int LETTER_LINES = 8;
+static int letterLines = 10, letterStep = 11;
 static int cachedCardKey = -1;
 static const uint32_t DUR[3] = {2300, 2000, 1050};
 static const uint16_t PCOL[4] = {C::TONGUE, C::SWEAT, C::STAR, C::EAR};
@@ -62,7 +62,7 @@ inline void ctext(const std::string &str, int x, int y, const lgfx::IFont *f, ui
   int w = txt::width(gBuf, str, f);
   if (d == textdatum_t::middle_center) x -= w / 2;
   else if (d == textdatum_t::middle_right) x -= w;
-  txt::run(gBuf, str, x, y + (f == &txt::mont15 ? 5 : 4), f, col, true);
+  txt::run(gBuf, str, x, y + (f == &txt::mont15 ? 5 : f == &txt::mont9 ? 3 : 4), f, col, true);
 }
 
 // Potong teks satu baris agar tidak keluar dari kartu
@@ -72,8 +72,18 @@ inline std::string fit(const std::string &s, int maxW, const lgfx::IFont *f) {
 }
 
 inline void rebuildLetter(const Card &k) {
-  letter = wrap(k.body, 104, &txt::mont11);
-  if (!k.from.empty()) { letter.push_back(""); letter.push_back("- " + k.from); }
+  // Huruf Jepang/Korea tetap 12 px, jadi baris dibuat lebih renggang bila ada non-ASCII
+  bool wide = false;
+  for (unsigned char c : k.body) wide |= c >= 0x80;
+  letterStep  = wide ? 13 : 11;
+  letterLines = wide ? 8 : 10;
+  letter = wrap(k.body, 104, &txt::mont9);
+}
+
+inline bool getCard(int i, std::string& t, std::string& b, std::string& f) {
+  if (i < 0 || i >= 3) return false;
+  t = cards[i].title; b = cards[i].body; f = cards[i].from;
+  return true;
 }
 
 inline void setCard(int i, const std::string &title,
@@ -104,7 +114,7 @@ inline void petal(float x, float y, float rx, float ry, float rot, uint16_t col)
   poly(ring(x, y, rx, ry, 10, rot), col);
 }
 inline int pageCount() {
-  const int n = (letter.size() + LETTER_LINES - 1) / LETTER_LINES;
+  const int n = (letter.size() + letterLines - 1) / letterLines;
   return n > 0 ? n : 1;
 }
 
@@ -151,11 +161,14 @@ inline void drawLetterStatic(const Card &k, int page) {
   ctext(fit(k.title, 91, &txt::mont12), 13, 16, &txt::mont12, C::LINE, textdatum_t::middle_left);
   heart(112, 16, 4.5f, C::WAX);
   gBuf->fillRect(12, 26, 104, 1, C::LINE);
-  for (int i = 0; i < LETTER_LINES && page * LETTER_LINES + i < (int)letter.size(); i++)
-    ctext(letter[page * LETTER_LINES + i], 13, 36 + i * 13, &txt::mont11, C::LINE, textdatum_t::middle_left);
+  for (int i = 0; i < letterLines && page * letterLines + i < (int)letter.size(); i++)
+    ctext(letter[page * letterLines + i], 13, 35 + i * letterStep, &txt::mont9, C::LINE, textdatum_t::middle_left);
   char buf[16];
   snprintf(buf, sizeof(buf), "%d/%d", page + 1, pageCount());
-  ctext(buf, 116, 147, &txt::mont11, C::LINE, textdatum_t::middle_right);
+  ctext(buf, 13, 147, &txt::mont9, C::LINE, textdatum_t::middle_left);
+  // Pengirim di pojok kanan bawah, hanya pada halaman terakhir
+  if (!k.from.empty() && page == pageCount() - 1)
+    ctext(fit("- " + k.from, 80, &txt::mont9), 116, 147, &txt::mont9, C::LINE, textdatum_t::middle_right);
 }
 
 inline void blitCard(const Card &k, int page) {
@@ -491,4 +504,4 @@ inline void frame(uint32_t now) {
   }
 }
 
-}  // namespace mode3
+}  // namespace cardsA

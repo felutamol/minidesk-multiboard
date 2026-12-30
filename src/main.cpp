@@ -14,10 +14,14 @@
 #else
 #include "anim_character.h"
 #endif
-#if FEAT_MODE3_SPOTIFY
+#if BOARD_ID != 1
 #include "mode3_b.h"
+namespace mode3 = cardsB;
+#elif FEAT_MODE3_SPOTIFY
+#include "mode3_combo.h"
 #else
 #include "mode3.h"
+namespace mode3 = cardsA;
 #endif
 #include "mode2.h"
 #include "ble.h"
@@ -59,10 +63,8 @@ static void onCardUpdated(int slot, const std::string& title,
 }
 
 static bool onGetCard(int slot, std::string& title, std::string& body, std::string& from) {
-  if (slot < 0 || slot > 2) return false;
-  title = mode3::cards[slot].title;
-  body  = mode3::cards[slot].body;
-  from  = mode3::cards[slot].from;
+  if (slot < 0 || slot >= CARD_SLOTS) return false;
+  if (!mode3::getCard(slot, title, body, from)) return false;
   return true;
 }
 

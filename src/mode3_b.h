@@ -15,7 +15,7 @@
 #include "text.h"
 #include "skin.h"
 
-namespace mode3 {
+namespace cardsB {
 
 struct Card { std::string title, body, from; };
 static const Card DEFAULT_CARDS[3] = {
@@ -161,6 +161,12 @@ inline void closeAll() {
 }
 inline void nextCard() { slot = (slot + 1) % 3; closeAll(); }
 inline void releasePeek() { actOn = false; lastKey = 0xFFFFFFFFu; }
+
+inline bool getCard(int i, std::string& t, std::string& b, std::string& f) {
+  if (i < 0 || i >= 3) return false;
+  t = cards[i].title; b = cards[i].body; f = cards[i].from;
+  return true;
+}
 
 inline void setCard(int i, const std::string& title, const std::string& body, const std::string& from) {
   if (i < 0 || i >= 3) return;
@@ -469,15 +475,17 @@ static void drawTodo() {
     } else {
       gBuf->drawRect(11, y - 5, 10, 10, K_MUTED);
     }
-    auto l = txt::wrap(gBuf, it.s, 94, &txt::mont11);
-    if (l.size() > 2) { l.resize(2); l[1] = txt::fit(gBuf, l[1] + "..", 94, &txt::mont11); }
+    auto l = txt::wrap(gBuf, it.s, 94, &txt::mont9);
+    if (l.size() > 2) { l.resize(2); l[1] = txt::fit(gBuf, l[1] + "..", 94, &txt::mont9); }
     for (size_t k = 0; k < l.size(); k++) {
-      const int ty = (l.size() == 1) ? (y + 4) : (y - 1 + (int)k * 10);
-      text(l[k], 25, ty, &txt::mont11, it.done ? K_MUTED : K_CREAM, false);
-      if (it.done) gBuf->drawFastHLine(25, ty - 4, txt::width(gBuf, l[k], &txt::mont11), K_MINT);
+      // Huruf Jepang/Korea tetap 12 px, jadi jarak dua barisnya lebih lebar
+      bool wide = false;
+      for (unsigned char c : it.s) wide |= c >= 0x80;
+      const int ty = (l.size() == 1) ? (y + 3) : (y - 1 + (int)k * (wide ? 11 : 9));
+      text(l[k], 25, ty, &txt::mont9, it.done ? K_MUTED : K_CREAM, false);
+      if (it.done) gBuf->drawFastHLine(25, ty - 3, txt::width(gBuf, l[k], &txt::mont9), K_MINT);
     }
   }
-  if (pages > 1) stext("klik: lanjut", CX, 148, &fonts::Font0, K_MUTED);
   lastKey = 2u;
 }
 
@@ -776,4 +784,4 @@ inline void frame(uint32_t now) {
   else                drawSlot2(now);
 }
 
-}  // namespace mode3
+}  // namespace cardsB

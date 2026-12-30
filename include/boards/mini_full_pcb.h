@@ -7,7 +7,7 @@
 #ifndef FEAT_PEER
 #define FEAT_PEER             1   // 1 = cari teman (BLE antar board + bunga), 0 = mati
 #endif
-#define CARD_FILE_FMT         "/c%d.json"
+#define CARD_SLOTS            3
 #define HAS_BACKLIGHT         0
 #define USE_TFT_POWER_MOSFET  1
 #define USE_BAT_ADC           1

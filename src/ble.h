@@ -208,7 +208,7 @@ static bool readJsonInt(const char* src, size_t len, const char* key, int& outVa
 static bool parseCardJson(const char* src, size_t len, int& slot,
                           std::string& t, std::string& b, std::string& f) {
   if (!readJsonInt(src, len, "s", slot)) return false;
-  if (slot < 0 || slot >= 3) return false;
+  if (slot < 0 || slot >= CARD_SLOTS) return false;
   readJsonStr(src, len, "t", t);
   readJsonStr(src, len, "b", b);
   readJsonStr(src, len, "f", f);
@@ -217,9 +217,9 @@ static bool parseCardJson(const char* src, size_t len, int& slot,
 
 inline void loadSavedCards() {
   if (!cb.onCardUpdated) return;
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < CARD_SLOTS; i++) {
     char path[16];
-    snprintf(path, sizeof(path), CARD_FILE_FMT, i);
+    snprintf(path, sizeof(path), "/c%d.json", i);
     if (!LittleFS.exists(path)) continue;
     File fp = LittleFS.open(path, "r");
     if (!fp) continue;
@@ -535,7 +535,7 @@ static void handleCmd(const char* cmd) {
       return;
     }
     char target[16];
-    snprintf(target, sizeof(target), CARD_FILE_FMT, slot);
+    snprintf(target, sizeof(target), "/c%d.json", slot);
     if (!LittleFS.rename("/ctmp.json", target)) {
       LittleFS.remove("/ctmp.json");
       notifyAck("err_fs");
@@ -558,9 +558,9 @@ static void handleCmd(const char* cmd) {
     notifyAck(ev);
   }
   else if (strcmp(cmd, "RST_CARDS") == 0) {
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < CARD_SLOTS; i++) {
       char target[16];
-      snprintf(target, sizeof(target), CARD_FILE_FMT, i);
+      snprintf(target, sizeof(target), "/c%d.json", i);
       LittleFS.remove(target);
     }
     if (cb.onResetCards) cb.onResetCards();

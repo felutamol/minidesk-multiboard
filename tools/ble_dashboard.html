@@ -575,7 +575,7 @@
       Browser ini belum mendukung Web Bluetooth. Buka halaman ini di Google Chrome Android atau Chrome Desktop.
     </div>
 
-    <div id="dbgRow" hidden style="margin-bottom:12px;"><label for="dbgBoard">Debug offline: </label><select id="dbgBoard"><option value="1">Board 1</option><option value="2">Board 2</option></select></div>
+    <div id="dbgRow" hidden style="margin-bottom:12px;"><label for="dbgBoard">Debug offline: </label><select id="dbgBoard"><option value="1">Board 1</option><option value="2">Board 2</option><option value="3">Board 1 + To-Do/QR</option></select></div>
 
     <div id="blRow" style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
       <label for="blRange">Kecerahan</label>
@@ -686,11 +686,13 @@
 
     <!-- Panel Mode 3 Board 2 -->
     <section id="paneB2" class="panel" role="tabpanel" aria-labelledby="tabB2" data-pane="b2">
+      <div id="quoteBlock">
       <div class="panel-head"><h2>Quotes</h2><p class="hint">Satu per baris: kutipan | sumber</p></div>
       <div class="field"><input id="qTitle" type="text" maxlength="20" aria-label="Judul kartu" placeholder="Judul saat tertutup, mis. Daily Quote"></div>
       <div class="field"><input id="qFrom" type="text" maxlength="24" aria-label="Sumber bawaan" placeholder="Sumber bawaan (opsional)"></div>
       <div class="field"><textarea id="qBody" aria-label="Daftar quotes" placeholder="Satu quote per baris"></textarea></div>
       <div class="btn-row"><button type="button" class="btn btn-primary b2-act" data-save="0">Simpan Quotes</button></div>
+      </div>
 
       <div class="panel-head" style="margin-top:20px;"><h2>To-Do</h2><p class="hint">Maks 20 tugas</p></div>
       <div id="todoList"></div>
@@ -1065,7 +1067,7 @@
         syncButtons();
         let loaded = 0;
         try {
-          for (let slot = 0; slot < 3; slot++) {
+          for (let slot = 0; slot < slotCount; slot++) {
             cardRx = [];
             const head = waitAck(`card:${slot}:`, 3000);
             head.catch(() => {});
@@ -1074,8 +1076,9 @@
             await waitAck(`card_end:${slot}`, 6000);
             if (cardRx.length !== size) throw new Error(`data kartu ${slot} tidak lengkap`);
             const card = JSON.parse(dec.decode(new Uint8Array(cardRx)));
-            if (!dirtyCards.has(slot)) cardDrafts[slot] = { t: card.t, b: card.b, f: card.f };
-            if (!$("tabB2").hidden) fillB2(slot, card);
+            if (slot < 3 && !dirtyCards.has(slot)) cardDrafts[slot] = { t: card.t, b: card.b, f: card.f };
+            const ui = slot - b2Offset;
+            if (hasB2 && ui >= (hasQuotes ? 0 : 1)) fillB2(ui, card);
             loaded++;
           }
           showToast("Isi kartu dimuat dari perangkat");
@@ -1436,6 +1439,8 @@
 
       /* ===== Board 2 & QR / Spotify Code ===== */
       let boardId = 1;
+      // Board 1 dengan kartu + To-Do/QR: To-Do dan QR ada di slot 3 dan 4
+      let b2Offset = 0, slotCount = 3, hasB2 = false, hasQuotes = false;
       let s2Mode = "qr";
       let spBars = "";
       const b2Dirty = new Set();
@@ -1450,8 +1455,14 @@
         const name = board === 2 ? "MiniDesk-B" : "MiniDesk-A";
         $("devName").textContent = name;
         document.title = `${name} BLE Dashboard`;
-        const b2 = feat.includes("quotes");
-        $("tabB2").hidden = !b2;
+        hasQuotes = feat.includes("quotes");
+        hasB2 = hasQuotes || feat.includes("todo");
+        const combo = hasB2 && feat.includes("cards");
+        b2Offset = combo ? 2 : 0;
+        slotCount = combo ? 5 : 3;
+        $("tabB2").hidden = !hasB2;
+        $("tabB2").textContent = combo ? "To-Do & QR" : "Mode 3";
+        $("quoteBlock").hidden = !hasQuotes;
         $("tabCard").hidden = !feat.includes("cards");
         $("blRow").style.display = (feat.includes("bl") || bl >= 0) ? "flex" : "none";
         const active = document.querySelector('[data-tab][aria-selected="true"]');
@@ -1718,7 +1729,7 @@
             obj = { t: $("qrTitle").value || "Scan aku", b: $("qrText").value.trim(), f: "" };
           }
           const wasDirty = b2Dirty.delete(slot);
-          if (!(await saveCard(slot, obj)) && wasDirty) b2Dirty.add(slot);
+          if (!(await saveCard(slot + b2Offset, obj)) && wasDirty) b2Dirty.add(slot);
         });
       });
 
@@ -1762,7 +1773,8 @@
         $("dbgRow").hidden = false;
         $("dbgBoard").addEventListener("change", (e) => {
           const b = Number(e.target.value);
-          applyBoard(b, b === 2 ? ["photo", "quotes", "todo", "qr"] : ["photo", "cards", "bl"], -1);
+          applyBoard(b === 2 ? 2 : 1, b === 2 ? ["photo", "quotes", "todo", "qr"]
+            : b === 3 ? ["photo", "cards", "todo", "qr", "bl"] : ["photo", "cards", "bl"], -1);
         });
       }
 

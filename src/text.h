@@ -7,13 +7,14 @@
 
 namespace txt {
 
-static lgfx::PointerWrapper data11, data12, data15;
-static lgfx::VLWfont mont11, mont12, mont15;
+static lgfx::PointerWrapper data9, data11, data12, data15;
+static lgfx::VLWfont mont9, mont11, mont12, mont15;
 static bool loaded = false;
 
 // Tabel metrik VLW dimuat sekali saja (sekitar 1 KB RAM per ukuran)
 inline void begin() {
   if (loaded) return;
+  data9.set(MONT9_VLW, sizeof(MONT9_VLW));    mont9.loadFont(&data9);
   data11.set(MONT11_VLW, sizeof(MONT11_VLW)); mont11.loadFont(&data11);
   data12.set(MONT12_VLW, sizeof(MONT12_VLW)); mont12.loadFont(&data12);
   data15.set(MONT15_VLW, sizeof(MONT15_VLW)); mont15.loadFont(&data15);
