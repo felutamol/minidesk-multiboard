@@ -1075,7 +1075,7 @@
             if (cardRx.length !== size) throw new Error(`data kartu ${slot} tidak lengkap`);
             const card = JSON.parse(dec.decode(new Uint8Array(cardRx)));
             if (!dirtyCards.has(slot)) cardDrafts[slot] = { t: card.t, b: card.b, f: card.f };
-            if (boardId === 2) fillB2(slot, card);
+            if (!$("tabB2").hidden) fillB2(slot, card);
             loaded++;
           }
           showToast("Isi kartu dimuat dari perangkat");

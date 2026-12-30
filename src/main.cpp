@@ -11,10 +11,13 @@
 #include "gfx.h"
 #if BOARD_ID == 1
 #include "mode1.h"
-#include "mode3.h"
 #else
 #include "anim_character.h"
+#endif
+#if FEAT_MODE3_SPOTIFY
 #include "mode3_b.h"
+#else
+#include "mode3.h"
 #endif
 #include "mode2.h"
 #include "ble.h"

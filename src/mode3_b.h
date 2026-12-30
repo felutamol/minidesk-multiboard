@@ -1,5 +1,5 @@
 #pragma once
-// Mode 3 Board 2: Quotes (web-bomb + Spidey terbalik), To-Do berhalaman, dan QR / Spotify Code (eksklusif).
+// Mode 3 (Board 2, opsional di Board 1): Quotes (web-bomb + Spidey terbalik), To-Do berhalaman, dan QR / Spotify Code (eksklusif).
 // Format data kartu {t, b, f} tetap 100% kompatibel dengan ble.h & tools/ble_dashboard.html.
 // Slot 2:
 //   - QR Biasa    : b = teks/URL (maks 134 B), f = ""
@@ -13,7 +13,7 @@
 #include <vector>
 #include "gfx.h"
 #include "text.h"
-#include "anim_character.h"
+#include "skin.h"
 
 namespace mode3 {
 

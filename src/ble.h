@@ -219,7 +219,7 @@ inline void loadSavedCards() {
   if (!cb.onCardUpdated) return;
   for (int i = 0; i < 3; i++) {
     char path[16];
-    snprintf(path, sizeof(path), "/c%d.json", i);
+    snprintf(path, sizeof(path), CARD_FILE_FMT, i);
     if (!LittleFS.exists(path)) continue;
     File fp = LittleFS.open(path, "r");
     if (!fp) continue;
@@ -535,7 +535,7 @@ static void handleCmd(const char* cmd) {
       return;
     }
     char target[16];
-    snprintf(target, sizeof(target), "/c%d.json", slot);
+    snprintf(target, sizeof(target), CARD_FILE_FMT, slot);
     if (!LittleFS.rename("/ctmp.json", target)) {
       LittleFS.remove("/ctmp.json");
       notifyAck("err_fs");
@@ -560,7 +560,7 @@ static void handleCmd(const char* cmd) {
   else if (strcmp(cmd, "RST_CARDS") == 0) {
     for (int i = 0; i < 3; i++) {
       char target[16];
-      snprintf(target, sizeof(target), "/c%d.json", i);
+      snprintf(target, sizeof(target), CARD_FILE_FMT, i);
       LittleFS.remove(target);
     }
     if (cb.onResetCards) cb.onResetCards();

@@ -22,7 +22,7 @@ static uint8_t  ready = 0, color = 0, seq = 0, peerReady = 0;
 static uint32_t lastSeen = 0, readyAt = 0, inputAt = 0;
 static bool     seen = false, scanning = false, scanFast = false;
 
-inline bool inFlower() { return state == FLOWER; }
+inline bool inFlower() { return FEAT_PEER && state == FLOWER; }
 
 static std::string payload() {
   const char p[9] = {(char)0xFF, (char)0xFF, 'M', 'D', (char)PROTO, (char)BOARD_ID,
@@ -34,7 +34,7 @@ static std::string payload() {
 static void pushData() {
   NimBLEAdvertisementData ad;
   ad.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
-  ad.setManufacturerData(payload());
+  if (FEAT_PEER) ad.setManufacturerData(payload());
   NimBLEDevice::getAdvertising()->setAdvertisementData(ad);
 }
 
@@ -64,6 +64,7 @@ class ScanCb : public NimBLEAdvertisedDeviceCallbacks {
 static ScanCb scanCb;
 
 inline void setScan(bool on) {
+  if (!FEAT_PEER) return;
   const bool fast = state == WAITING || state == FLOWER;
   NimBLEScan* s = NimBLEDevice::getScan();
   if (on && scanning && fast != scanFast) {  // ganti duty: mulai ulang
@@ -102,6 +103,7 @@ static void setReady(uint8_t v) {
 
 // Tombol di mode BLE (long press ditangani main)
 inline void onClick(bool isDouble, bool isSingle) {
+  if (!FEAT_PEER) return;
   inputAt = millis();
   if (state == FLOWER) {
     if (isSingle) {
@@ -120,6 +122,7 @@ inline void onClick(bool isDouble, bool isSingle) {
 
 // Kembalikan true bila tampilan status perlu digambar ulang
 inline bool update(bool transferring) {
+  if (!FEAT_PEER) return false;
   setScan(!transferring);
   const State before = state;
   const uint32_t now = millis();
